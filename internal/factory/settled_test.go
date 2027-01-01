@@ -194,7 +194,7 @@ func TestWhatIsAcceptedOnceApprovedIsToldApart(t *testing.T) {
 			t.Fatalf("the review = %+v", v)
 		}
 		c.calls = c.count(t)
-		return c.r.Last().Review.AcceptedSince
+		return c.r.AcceptedSince()
 	}
 	if got := since(nothingNew, "one.txt"); len(got) != 0 {
 		t.Errorf("with nothing new but for after deploying, it accepted since %+v", got)
@@ -213,7 +213,7 @@ func TestWhatIsAcceptedOnceApprovedIsToldApart(t *testing.T) {
 	fk.set(t, "verdict-1", strings.Replace(settling, `"findings":[]`, `"findings":[{"file":"work.txt","severity":"minor","problem":"A typo."}]`, 1))
 	fk.set(t, "verdict-2", another)
 	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: source(t), Text: "Take payments"})
-	if err != nil || len(r.Rounds) != 2 || len(r.Last().Review.Accepted) != 2 || len(r.Last().Review.AcceptedSince) != 0 {
+	if err != nil || len(r.Rounds) != 2 || len(r.Last().Review.Accepted) != 2 || len(r.AcceptedSince()) != 0 {
 		t.Errorf("after its minor findings, review = %+v, %v", r.Last().Review, err)
 	}
 }

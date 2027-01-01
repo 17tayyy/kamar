@@ -197,13 +197,15 @@ func Lacks(r config.Repo, p store.Pull, t store.Task, checked *Checked, base str
 		_ = json.Unmarshal(report, &rep)
 	}
 	last := rep.Last()
+	var b factory.Brief
+	briefed := json.Unmarshal(p.Brief, &b) == nil
 
 	if t.ID == "" || t.State != store.Done {
 		miss(MissTask, string(t.State))
 	}
 	if v := last.Review; v == nil || !v.Approved() || len(v.Open()) > 0 || len(last.Left) > 0 {
 		miss(MissReview, "")
-	} else if len(v.AcceptedSince) > 0 {
+	} else if len(b.AcceptedSince) > 0 {
 		miss(MissReview, "accepted")
 	}
 	if len(last.Gates) == 0 || !gates.Passed(last.Gates) {
@@ -247,9 +249,8 @@ func Lacks(r config.Repo, p store.Pull, t store.Task, checked *Checked, base str
 	if lines > r.MaxLines() {
 		miss(MissSize, fmt.Sprintf("%d/%d", lines, r.MaxLines()))
 	}
-	var b factory.Brief
 	switch {
-	case p.BriefSHA != p.Pull.HeadSHA || json.Unmarshal(p.Brief, &b) != nil || !b.Good() || b.Error != "" || b.Tampered ||
+	case p.BriefSHA != p.Pull.HeadSHA || !briefed || !b.Good() || b.Error != "" || b.Tampered ||
 		(b.SHA != "" && b.SHA != p.Pull.HeadSHA):
 		miss(MissBrief, "stale")
 	case slices.ContainsFunc(b.Risks, func(k factory.BriefRisk) bool { return k.New }):

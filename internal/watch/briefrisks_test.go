@@ -28,9 +28,12 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"x","sessio
 	return w
 }
 
-// briefed is the brief kamar writes of a pull request now, and whether it asked for its risks.
+// briefed is the brief a pull request has after a pass of kamar, and whether it asked for its risks.
 func (w *safeWorld) briefed(t *testing.T, number int) (factory.Brief, bool) {
 	t.Helper()
+	if err := w.watcher.SettleBriefs(); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := w.watcher.BriefNext(context.Background(), 10); err != nil {
 		t.Fatal(err)
 	}
@@ -133,5 +136,33 @@ func TestAPullRequestOpenFromBeforeKeepsItsRisksUntilItsBriefIsWrittenAgain(t *t
 	b, _ := w.briefed(t, 7)
 	if b.SHA != w.head7 || b.Before != was || len(b.Risks) != 0 || len(b.Check) != 0 || len(b.Resolved) != 0 {
 		t.Errorf("written again, brief = %+v", b)
+	}
+}
+
+// The notes of a release are told which pull requests kamar's reviewer approved, and keep what the others warn of.
+func TestTheNotesOfAReleaseKnowWhichOfItsPullRequestsAreApproved(t *testing.T) {
+	w := riskyWorld(t)
+	pulls := func() (seven, eight factory.ReleasePull) {
+		in := ReleaseInput(context.Background(), w.store, "", "", store.Release{Repo: "acme/api", Name: "v2", Pulls: []int{7, 8}}, "v1")
+		return in.Pulls[0], in.Pulls[1]
+	}
+	// The brief of #7 is of before, with the risk it found.
+	if seven, eight := pulls(); seven.Approved || len(seven.Risks) != 1 || eight.Approved {
+		t.Errorf("with a brief of before, #7 = %+v, #8 = %+v", seven, eight)
+	}
+	w.unbriefed(t)
+	if seven, eight := pulls(); !seven.Approved || eight.Approved {
+		t.Errorf("with no brief, #7 = %+v, #8 = %+v", seven, eight)
+	}
+	w.briefed(t, 7)
+	if seven, eight := pulls(); !seven.Approved || len(seven.Risks) != 0 || eight.Approved || len(eight.Risks) != 1 {
+		t.Errorf("once briefed, #7 = %+v, #8 = %+v", seven, eight)
+	}
+	w.finish(t, store.NeedsHuman, func(r *factory.Report) {
+		r.Rounds[0].Review = &factory.Review{Summary: "It loops.", Findings: []factory.Finding{{Severity: "major", Problem: "It loops."}}}
+	})
+	w.unbriefed(t)
+	if seven, _ := pulls(); seven.Approved {
+		t.Errorf("not approved, #7 = %+v", seven)
 	}
 }

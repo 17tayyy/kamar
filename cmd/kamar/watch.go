@@ -46,6 +46,9 @@ func newSyncCmd() *cobra.Command {
 			if err := w.Sync(cmd.Context()); err != nil {
 				return err
 			}
+			if err := w.SettleBriefs(); err != nil {
+				return err
+			}
 			n, err := w.BriefNext(cmd.Context(), briefs)
 			if err != nil {
 				return err

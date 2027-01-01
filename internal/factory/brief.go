@@ -37,9 +37,13 @@ type Brief struct {
 	Resolved  []BriefResolved `json:"resolved,omitempty"`
 	SHA       string          `json:"sha"`
 	Review    string          `json:"review,omitempty"`
-	Agent     agent.Result    `json:"agent"`
-	Tampered  bool            `json:"tampered,omitempty"`
-	Error     string          `json:"error,omitempty"`
+	// AcceptedSince is what the reviewer accepted once the change had gone out, as Report.AcceptedSince says it: with some,
+	// the pull request does not merge by itself.
+	AcceptedSince []Settled `json:"accepted_since,omitempty"`
+
+	Agent    agent.Result `json:"agent"`
+	Tampered bool         `json:"tampered,omitempty"`
+	Error    string       `json:"error,omitempty"`
 }
 
 // How the reviewer of kamar's task had left the commit a brief read.

@@ -319,9 +319,6 @@ func Automatic(briefs, visibility string) bool {
 // earlier one tells what changed since. A brief that fails is kept with its error, so the same commit is not tried
 // again, along with the earlier brief, which still tells what the pull request was.
 func (w *Watcher) BriefNext(ctx context.Context, n int) (int, error) {
-	if err := w.settleBriefs(); err != nil {
-		return 0, err
-	}
 	pulls, err := w.Wanting()
 	if err != nil {
 		return 0, err
@@ -368,10 +365,11 @@ func (w *Watcher) BriefNext(ctx context.Context, n int) (int, error) {
 		if _, c, err := w.GitHub(ctx, r.Source); err == nil {
 			token = c.Token
 		}
+		review, since := w.reviewOf(p)
 		b, err := w.Factory.Brief(ctx, factory.PullRequest{
 			Source: r.Source, FetchURL: w.fetchURL(gr), Token: token, Number: p.Pull.Number,
 			Title: p.Pull.Title, Body: p.Pull.Body, Author: p.Pull.Author, Head: p.Pull.Head, HeadSHA: p.Pull.HeadSHA,
-			Base: p.Pull.Base, BaseSHA: p.Pull.BaseSHA, Context: w.context(p), Before: before, Review: w.reviewOf(p), Decisions: w.decisions(ctx, p.Repo),
+			Base: p.Pull.Base, BaseSHA: p.Pull.BaseSHA, Context: w.context(p), Before: before, Review: review, Decisions: w.decisions(ctx, p.Repo),
 		})
 		if ctx.Err() != nil {
 			return done, nil
@@ -383,6 +381,7 @@ func (w *Watcher) BriefNext(ctx context.Context, n int) (int, error) {
 			b.Error = err.Error()
 			w.say("%s#%d: %v", p.Repo, p.Pull.Number, err)
 		} else {
+			b.AcceptedSince = since
 			w.say("briefed %s#%d: %s", p.Repo, p.Pull.Number, p.Pull.Title)
 		}
 		data, merr := json.Marshal(b)
@@ -405,33 +404,43 @@ func (w *Watcher) BriefNext(ctx context.Context, n int) (int, error) {
 	return done, nil
 }
 
-// reviewOf is how the reviewer of the task that made a pull request left its head, for its brief; empty without a task.
-func (w *Watcher) reviewOf(p store.Pull) string {
-	switch {
-	case p.TaskID == "":
-		return ""
-	case ApprovedHead(w.Store, p):
-		return factory.BriefApproved
+// reviewOf is how the reviewer of the task that made a pull request left its head, for its brief, empty without a task, and
+// what it accepted once the change had gone out.
+func (w *Watcher) reviewOf(p store.Pull) (string, []factory.Settled) {
+	if p.TaskID == "" {
+		return "", nil
 	}
-	return factory.BriefUnapproved
+	r, ok := approvedHead(w.Store, p)
+	if !ok {
+		return factory.BriefUnapproved, nil
+	}
+	return factory.BriefApproved, r.AcceptedSince()
 }
 
 // ApprovedHead says the reviewer of the task that made a pull request approved the very commit it is at.
 func ApprovedHead(s *store.Store, p store.Pull) bool {
+	_, ok := approvedHead(s, p)
+	return ok
+}
+
+// approvedHead is ApprovedHead with the report that says it.
+func approvedHead(s *store.Store, p store.Pull) (factory.Report, bool) {
+	var r factory.Report
 	if p.TaskID == "" {
-		return false
+		return r, false
 	}
 	t, err := s.Get(p.TaskID)
 	if err != nil {
-		return false
+		return r, false
 	}
-	var r factory.Report
-	return json.Unmarshal(t.Report, &r) == nil && r.ApprovedAt(p.Pull.HeadSHA)
+	return r, json.Unmarshal(t.Report, &r) == nil && r.ApprovedAt(p.Pull.HeadSHA)
 }
 
-// settleBriefs takes the risks off the briefs written before the reviewer approved the commit their pull request is at,
-// as when the user has a stopped task go on: no other brief is written of a commit that has one.
-func (w *Watcher) settleBriefs() error {
+// SettleBriefs brings the briefs up to date with what the reviewer said of the commit their pull request is at, in every
+// pass, since no other brief is written of a commit that has one. One written before it was approved, as when the user has a
+// stopped task go on, loses its risks; and an open one keeps what was accepted once the change had gone out, for the lists,
+// which read no whole report. It runs no agent, so it does not wait for the plan.
+func (w *Watcher) SettleBriefs() error {
 	pulls, err := w.Store.Pulls("", false, 1000)
 	if err != nil {
 		return err
@@ -442,10 +451,17 @@ func (w *Watcher) settleBriefs() error {
 			continue
 		}
 		b, ok := readBrief(p)
-		if !ok || b.Review != factory.BriefUnapproved || !ApprovedHead(w.Store, p) {
+		if !ok || b.Review != factory.BriefUnapproved && !p.Pull.Open() {
 			continue
 		}
-		b.Settle()
+		review, since := w.reviewOf(p)
+		if review != factory.BriefApproved || b.Review != factory.BriefUnapproved && slices.Equal(b.AcceptedSince, since) {
+			continue
+		}
+		if b.Review == factory.BriefUnapproved {
+			b.Settle()
+		}
+		b.AcceptedSince = since
 		data, err := json.Marshal(b)
 		if err != nil {
 			return err
@@ -666,6 +682,8 @@ func ReleaseInput(ctx context.Context, s *store.Store, dir, tags string, rel sto
 					rp.Risks = append(rp.Risks, k.Level+": "+k.What)
 				}
 			}
+			// A brief of before, with the risks it found, keeps them.
+			rp.Approved = len(rp.Risks) == 0 && ApprovedHead(s, p)
 		}
 		in.Pulls = append(in.Pulls, rp)
 	}

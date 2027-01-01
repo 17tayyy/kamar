@@ -127,15 +127,20 @@ func (r Report) ApprovedAt(commit string) bool {
 	return false
 }
 
-// acceptedSince is what of all the reviewer of round accepts it had not when it first approved the change that went out,
+// AcceptedSince is what the last review accepts that the reviewer had not when it first approved the change that went out,
 // nothing when it has not gone out approved: what the change got after somebody could count on it. The rounds of the run
 // that made the change, those at its minor findings too, are before that. It adds to that first approval for good, so
-// what kamar makes of the pull request later, as bringing it up to date, does not hide it.
-func (r Report) acceptedSince(round Round, all []Settled) []Settled {
+// what kamar makes of the pull request later, as bringing it up to date, does not hide it. It is worked out here, from
+// the rounds, since the report may come from a computer with an older kamar.
+func (r Report) AcceptedSince() []Settled {
+	last := r.Last().Review
+	if last == nil {
+		return nil
+	}
 	var first *Review
-	for _, rd := range append(slices.Clone(r.Rounds), round) {
+	for _, rd := range r.Rounds {
 		if back, users := comesBack(rd.Told); first != nil && (back || users) {
-			return slices.DeleteFunc(slices.Clone(all), func(s Settled) bool {
+			return slices.DeleteFunc(slices.Clone(last.Accepted), func(s Settled) bool {
 				return slices.ContainsFunc(first.Accepted, func(f Settled) bool { return strings.EqualFold(f.What, s.What) })
 			})
 		}

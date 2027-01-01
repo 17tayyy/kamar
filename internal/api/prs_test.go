@@ -272,6 +272,45 @@ func TestOneWhoseBaseMovedGoesInOnItsOwnOnlyIfItsChecksDo(t *testing.T) {
 	}
 }
 
+// One that changed once approved, and in which its reviewer accepted something new, says so in the list and waits for the
+// user, whichever kamar the computer that reviewed it has: a pass of the server tells it from the rounds.
+func TestOneWhoseReviewerAcceptedSomethingNewOnceApprovedWaitsForTheUser(t *testing.T) {
+	old, fresh := factory.Settled{What: "It was not timed."}, factory.Settled{What: "The fix has no log."}
+	for name, accepted := range map[string][]factory.Settled{"something new": {old, fresh}, "nothing new": {old}} {
+		t.Run(name, func(t *testing.T) {
+			isolatedHome(t)
+			k := setupLists(t)
+			round := func(n int, told string, accepted ...factory.Settled) factory.Round {
+				return factory.Round{Number: n, Told: told, Gates: []gates.Outcome{{Gate: gates.Gate{Name: "test"}, OK: true}},
+					Review: &factory.Review{Summary: "Fine.", Accepted: accepted}, Proofs: []factory.Proof{{Point: "it works", Files: []string{"test.txt"}}}}
+			}
+			k.addRaw("00000001", store.Done, reportJSON(t, factory.Report{Log: []repo.Made{{SHA: "abc"}},
+				Rounds: []factory.Round{round(1, "", old), round(2, "Kamar: the CI of your pull request #1 failed on commit abc", accepted...)}}), time.Now(),
+				map[string]any{"pr_number": 1, "pr_url": "https://github.com/acme/api/pull/1"})
+			k.onGitHub(1, "me", "00000001", nil)
+			brief, _ := json.Marshal(factory.Brief{SHA: "abc", Summary: "It works.", Review: factory.BriefApproved})
+			if err := k.s.Store.SetBrief("acme/api", 1, "abc", brief); err != nil {
+				t.Fatal(err)
+			}
+			k.flag(watch.ChecksRead("acme/api", 1), `{"sha":"abc","total":1,"passed":1}`)
+			if err := (&watch.Watcher{Store: k.s.Store}).SettleBriefs(); err != nil {
+				t.Fatal(err)
+			}
+			v, got := k.prs(""), strings.ReplaceAll(k.list(`get_pull {"repo":"acme/api","number":1}`), `\"`, `"`)
+			if len(v.Open) != 1 {
+				t.Fatalf("the open ones are %+v", v.Open)
+			}
+			r, waits := v.Open[0], len(accepted) > 1
+			if said := r.Misses != nil && *r.Misses == (watch.Missing{Code: watch.MissReview, Detail: "accepted"}); said != waits || (r.Auto == "") != waits {
+				t.Errorf("its line = %+v, and it lacks %+v", r, r.Misses)
+			}
+			if strings.Contains(got, `{"code":"review","detail":"accepted"}`) != waits || strings.Contains(got, `"ready":true`) == waits {
+				t.Errorf("get_pull = %s", got)
+			}
+		})
+	}
+}
+
 // A mark on one that no task opened stays on too, whatever GitHub says: only another commit than the one the user saw ends it.
 func TestOneKeptOutWithItsMarkOnStillGoesIn(t *testing.T) {
 	isolatedHome(t)

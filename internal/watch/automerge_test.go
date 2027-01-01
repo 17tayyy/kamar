@@ -602,28 +602,44 @@ func TestWhatMergedBeforeKamarLookedIsNotMeasured(t *testing.T) {
 }
 
 // A pull request that came back once approved waits for a person when its reviewer accepted something new, and only then.
+// What its report has is what any computer of the user sends, with this kamar or an older one: what each review accepted.
 func TestAPullRequestThatChangedOnceApprovedWaitsWhenItsReviewerAcceptsSomethingNew(t *testing.T) {
 	old := factory.Settled{What: "It was not timed.", Why: "It is short."}
 	fresh := factory.Settled{What: "The fix has no log.", Why: "It cannot fail."}
-	cameBack := func(accepted, since []factory.Settled) *safeWorld {
+	cameBack := func(told string, accepted ...factory.Settled) *safeWorld {
 		w := newSafeWorld(t, config.AutoMergeSafe)
+		w.brief(t, w.head7, factory.Brief{Summary: "Retries the webhooks.", Review: factory.BriefApproved})
 		w.finish(t, store.Done, func(r *factory.Report) {
 			first := r.Rounds[0]
 			first.Review.Accepted = []factory.Settled{old}
-			r.Rounds = append(r.Rounds, factory.Round{Number: 2, Told: "Its CI failed.", Gates: first.Gates, Proofs: first.Proofs,
-				Review: &factory.Review{Summary: "The fix is right.", Since: "abc", Accepted: accepted, AcceptedSince: since,
+			r.Rounds = append(r.Rounds, factory.Round{Number: 2, Told: told, Gates: first.Gates, Proofs: first.Proofs,
+				Review: &factory.Review{Summary: "The fix is right.", Since: "abc", Accepted: accepted,
 					AfterDeploy: []factory.Settled{{What: "Look at the first nightly run."}}}})
 		})
 		w.follow(t)
 		return w
 	}
 
-	w := cameBack([]factory.Settled{old, fresh}, []factory.Settled{fresh})
+	const ciFailed = "Kamar: the CI of your pull request #7 failed on commit abc"
+	w := cameBack(ciFailed, old, fresh)
 	if v := w.verdict(t); len(w.merged) != 0 || v.Ready || len(v.Missing) != 1 || v.Missing[0] != (Missing{Code: MissReview, Detail: "accepted"}) {
 		t.Errorf("with something new accepted: merged = %v, verdict = %+v", w.merged, v)
 	}
-	w = cameBack([]factory.Settled{old}, nil)
-	if len(w.merged) != 1 || w.merged[0] != "squash "+w.head7 {
+	if w = cameBack(ciFailed, old); len(w.merged) != 1 || w.merged[0] != "squash "+w.head7 {
 		t.Errorf("with nothing new: merged = %v, verdict = %+v", w.merged, w.verdict(t))
+	}
+	// Briefed again at that commit, it says so at once.
+	w = cameBack(ciFailed, old, fresh)
+	if err := w.store.SetBrief("acme/api", 7, "", json.RawMessage("")); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := w.watcher.BriefNext(context.Background(), 10); err != nil || n == 0 {
+		t.Fatalf("briefed %d, %v", n, err)
+	}
+	if v := w.verdict(t); len(v.Missing) != 1 || v.Missing[0] != (Missing{Code: MissReview, Detail: "accepted"}) {
+		t.Errorf("briefed again, verdict = %+v", v)
+	}
+	if w = cameBack("", old, fresh); len(w.merged) != 1 {
+		t.Errorf("accepted before it first went out: merged = %v, verdict = %+v", w.merged, w.verdict(t))
 	}
 }
