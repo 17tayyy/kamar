@@ -1,13 +1,16 @@
 package memory
 
 import (
+	"path"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/17tayyy/wong/memory/graph"
 	"github.com/17tayyy/wong/memory/note"
 
 	"github.com/17tayyy/kamar/internal/memory/lead"
+	"github.com/17tayyy/kamar/internal/store"
 )
 
 // DecisionNote is a note of kind decision of the brain: what the user decided for a project, where it is kept, and the
@@ -21,23 +24,65 @@ type DecisionNote struct {
 	Content     string   `json:"-"`
 }
 
-// Decisions are the decision notes of these shelves that are not archived, by path.
-func (b Brain) Decisions(shelves []string) []DecisionNote {
-	files, err := b.Store.BrainFiles()
-	if err != nil {
+// Overruled are the decisions of the shelves a project shares with others that a decision of its own, on the first of
+// shelves, takes the place of for its repositories, by path, with the name of the one that does. The others that read
+// those shelves still go by them.
+func Overruled(files []store.BrainFile, shelves []string) map[string]string {
+	if len(shelves) < 2 {
 		return nil
 	}
-	var out []DecisionNote
+	replaced := map[string]string{}
+	shared := map[string][]string{}
 	for _, f := range files {
 		shelf, archived := ShelfOf(f.Path)
 		if archived || !IsNote(f.Path) || !slices.Contains(shelves, shelf) {
 			continue
 		}
-		if d, ok := DecisionOf(f.Path, f.Content); ok {
-			out = append(out, d)
+		n, err := note.Parse(f.Content)
+		if err != nil || n.Kind != note.Decision {
+			continue
+		}
+		if shelf != shelves[0] {
+			stem := strings.TrimSuffix(path.Base(f.Path), ".md")
+			shared[f.Path] = []string{strings.ToLower(n.Name), strings.ToLower(stem)}
+			continue
+		}
+		for _, name := range n.Supersedes {
+			replaced[strings.ToLower(name)] = n.Name
+		}
+	}
+	out := map[string]string{}
+	for p, names := range shared {
+		for _, name := range names {
+			if by := replaced[name]; by != "" {
+				out[p] = by
+			}
 		}
 	}
 	return out
+}
+
+// Decisions are the decision notes of these shelves that are not archived, those of the project's own, the first of
+// shelves, before those of the ones it shares, each by path, but the shared ones that one of its own takes the place of.
+func (b Brain) Decisions(shelves []string) []DecisionNote {
+	files, err := b.Store.BrainFiles()
+	if err != nil {
+		return nil
+	}
+	overruled := Overruled(files, shelves)
+	var out, shared []DecisionNote
+	for _, f := range files {
+		shelf, archived := ShelfOf(f.Path)
+		if archived || !IsNote(f.Path) || !slices.Contains(shelves, shelf) || overruled[f.Path] != "" {
+			continue
+		}
+		if d, ok := DecisionOf(f.Path, f.Content); ok && shelf == shelves[0] {
+			out = append(out, d)
+		} else if ok {
+			shared = append(shared, d)
+		}
+	}
+	return append(out, shared...)
 }
 
 // DecisionOf is the note at path as a decision, when it is one.

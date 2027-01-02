@@ -104,7 +104,7 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 				return nil
 			}
 			if args[0] == "task-notes" {
-				fmt.Fprint(cmd.OutOrStdout(), hook.TaskNotes(in, *brain, repoDir, repoName, shelves))
+				fmt.Fprint(cmd.OutOrStdout(), taskNotes(in, *brain, repoDir, repoName, shelves))
 				return nil
 			}
 			if in.CursorVersion != "" && hook.Agent(agent) == hook.Claude {
@@ -127,7 +127,7 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 				var notes string
 				if env.Repos, _, err = repos.LoadDefault(); err == nil {
 					in.SessionID = session
-					notes = hook.PromptNotes(in, env, promptPick())
+					notes = promptNotes(cmd.Context(), in, env, promptPick())
 				}
 				lines := <-tasks
 				if notes != "" {
@@ -147,7 +147,7 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 			}
 			switch args[0] {
 			case "pre-tool-use":
-				fmt.Fprint(cmd.OutOrStdout(), hook.FileNotes(in, env))
+				fmt.Fprint(cmd.OutOrStdout(), fileNotes(cmd.Context(), in, env))
 				return nil
 			case "post-tool-use":
 				fmt.Fprint(cmd.OutOrStdout(), hook.NoteWritten(in, env))
@@ -156,9 +156,13 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 			if t := linearTracker(); t != nil {
 				env.Tracker = t
 			}
-			if srv := serverOf(*brain); srv != nil {
+			env.Repo = func(ctx context.Context, in hook.Input) string { return sharedShelves(ctx, in, env) }
+			srv := serverOf(*brain)
+			if srv != nil {
 				env.Server = srv
-				env.Repo = func(ctx context.Context, in hook.Input) string { return sessionRepo(ctx, in, hook.Agent(agent)) }
+				env.Repo = func(ctx context.Context, in hook.Input) string {
+					return sessionRepo(ctx, in, hook.Agent(agent)) + sharedShelves(ctx, in, env)
+				}
 			} else if db, ok := localStore(); ok {
 				env.Reads = localReads{db: db}
 			}
@@ -176,7 +180,23 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 				return nil
 			}
 			dropSecrets(in.SessionID)
-			if err := hook.SessionEnd(cmd.Context(), in, env); err != nil {
+			remotes := &heldRemotes{}
+			hold := func() { remotes = holdRemotes(cmd.Context(), *brain, 5*time.Second, true) }
+			if srv == nil {
+				hold()
+			} else {
+				srv.beforeWrite = func() {
+					started := time.Now()
+					hold()
+					srv.held = remotes.held()
+					// The agent cuts this hook at 20 seconds: this wait for the brain is part of the one to send it.
+					srv.wait -= time.Since(started)
+				}
+				srv.beforePush = func() error { return remotes.restore() }
+			}
+			defer func() { remotes.release() }()
+			err = hook.SessionEnd(cmd.Context(), in, env)
+			if err = errors.Join(err, remotes.restore()); err != nil {
 				fmt.Fprintln(warn, "kamar hook:", err)
 			}
 			return nil
@@ -232,6 +252,13 @@ type hookServer struct {
 	sync brainSync
 	// wait is how long a sync waits for another one of the same brain, such as kamar worker's, to finish.
 	wait time.Duration
+	// held says that this run holds the brain already.
+	held bool
+	// beforeWrite, when set, runs once the server answered the utility of the notes, the last thing the end of a
+	// session asks before it writes the brain, so that nobody waits for the brain while the server answers.
+	beforeWrite func()
+	// beforePush, when set, runs before the brain goes up, and before any wait for it.
+	beforePush func() error
 	// overruled are the notes whose copy here the last pull had give way to what the user said of them.
 	overruled []overruled
 }
@@ -280,6 +307,11 @@ func (h *hookServer) Notices(context.Context) string {
 }
 
 func (h *hookServer) Push(ctx context.Context) error {
+	if h.beforePush != nil {
+		if err := h.beforePush(); err != nil {
+			return err
+		}
+	}
 	return h.locked(ctx, func(st *brainState) error {
 		_, err := h.sync.push(ctx, st)
 		return err
@@ -293,11 +325,13 @@ func (h *hookServer) locked(ctx context.Context, step func(*brainState) error) e
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	unlock, err := lockBrain(ctx, h.sync.dir, h.wait)
-	if err != nil {
-		return err
+	if !h.held {
+		unlock, err := lockBrain(ctx, h.sync.dir, h.wait)
+		if err != nil {
+			return err
+		}
+		defer unlock()
 	}
-	defer unlock()
 	st, err := loadBrainState(h.sync.dir)
 	if err != nil {
 		return err
@@ -315,6 +349,9 @@ func (h *hookServer) NoteReads(ctx context.Context, reads []hook.Read) error {
 
 // NoteUtility is the utility of the notes of the brain, as kamar's server keeps it.
 func (h *hookServer) NoteUtility(ctx context.Context) (search.Utilities, error) {
+	if h.beforeWrite != nil {
+		defer h.beforeWrite()
+	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	return h.sync.client.NoteUtility(ctx)

@@ -13,6 +13,8 @@ import (
 	"github.com/17tayyy/wong/memory/repos"
 	"github.com/17tayyy/wong/memory/tidy"
 	"github.com/spf13/cobra"
+
+	"github.com/17tayyy/kamar/internal/memory"
 )
 
 func newTidyCmd(brainDir *string) *cobra.Command {
@@ -63,6 +65,17 @@ func newTidyCmd(brainDir *string) *cobra.Command {
 			}
 			if g, err := graph.Load(*brainDir); err == nil {
 				superseded := g.Superseded()
+				for old, by := range superseded {
+					// A project's decision takes the place of one it shares with others for itself alone: they still read it.
+					shelf, _ := memory.ShelfOf(old)
+					by = slices.DeleteFunc(by, func(p string) bool {
+						its, _ := memory.ShelfOf(p)
+						return its != shelf && its != "me" && shelf != "me"
+					})
+					if superseded[old] = by; len(by) == 0 {
+						delete(superseded, old)
+					}
+				}
 				fmt.Fprintf(out, "\nNotes another one supersedes, which the archive could take (%d):\n", len(superseded))
 				for _, old := range slices.Sorted(maps.Keys(superseded)) {
 					fmt.Fprintf(out, "    %s (superseded by %s)\n", old, strings.Join(superseded[old], ", "))

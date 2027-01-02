@@ -146,6 +146,30 @@ func TestOnlyLearningGetsTheUsersOwnNotes(t *testing.T) {
 	}
 }
 
+func TestANoteTheRepositorySharesIsWeighedButNeverChanged(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	fk.set(t, "learned", `{"notes":[{"name":"webhooks-retry","description":"The payment provider retries webhooks until it gets a 200",`+
+		`"kind":"pitfall","body":"Answer 200 at once; the provider retries for three days.","sources":["file:demo/webhooks.go"],"tags":["payments"]}]}`)
+	fk.set(t, "consolidated", `{"decisions":[{"name":"webhooks-retry","action":"update","target":"projects/common/webhook-retries.md",`+
+		`"note":{"name":"webhook-retries","description":"d","kind":"pitfall","body":"REWRITTEN"},"why":"it adds how long"}]}`)
+	f := fk.factory(t, false)
+	f.Learn = func() bool { return true }
+	shared := strings.ReplaceAll(retries, "project:demo", "project:common")
+	r, err := f.Run(context.Background(), Task{Source: src, Text: "Add work.txt", Shelves: []string{"demo", "common"},
+		Brain: map[string]string{"projects/common/webhook-retries.md": shared, "projects/demo/csv-exports.md": exports}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if weigh := fk.get(t, "prompt-4"); !strings.Contains(weigh, "### projects/common/webhook-retries.md"+sharedMark) || strings.Contains(weigh, "csv-exports.md"+sharedMark) {
+		t.Errorf("the run that weighs the lesson does not hear which note is shared:\n%s", weigh)
+	}
+	if len(r.Learned) != 1 || r.Learned[0].Action != memory.Add || r.Learned[0].Target != "" || r.Learned[0].Name != "webhooks-retry" ||
+		strings.Contains(r.Learned[0].Body, "REWRITTEN") {
+		t.Errorf("a lesson that would change a shared note = %+v, want it added as it was", r.Learned)
+	}
+}
+
 func TestANoteTheAgentIsNotShownWholeIsNotWrittenAgain(t *testing.T) {
 	sized := func(size int) string {
 		head := "---\nname: webhook-retries\ndescription: Webhook retries\nkind: pitfall\nscope: project:demo\n---\n\nWebhook retries.\n"

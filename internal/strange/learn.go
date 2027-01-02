@@ -28,8 +28,8 @@ import (
 // The user's brain around kamar's tasks: what it says for each, which its agents read, and what each learned, which
 // kamar keeps on its own once a reviewer approves it, or the user when kamar.yaml leaves it to them.
 
-// shelvesOf are the brain's shelves for the projects of the repositories at these sources, as its remotes.yaml maps
-// them by owner/name.
+// shelvesOf are the brain's shelves for the repositories at these sources, as its remotes.yaml maps them by
+// owner/name: their projects' first, then those they share with others.
 func (s *Strange) shelvesOf(ctx context.Context, sources ...string) []string {
 	var repos []string
 	for _, src := range sources {
@@ -66,7 +66,8 @@ func (s *Strange) NotesFor(ctx context.Context, t store.Task) memory.Work {
 		use := s.Config.Get().NoteUse
 		b.Use = &use
 		dirs := map[string]string{}
-		for _, ds := range s.brainRepos(ctx) {
+		repos, _ := s.brainRepos(ctx)
+		for _, ds := range repos {
 			for _, d := range ds {
 				dirs[filepath.Base(d)] = d
 			}
@@ -104,7 +105,8 @@ func (s *Strange) notesRepo(ctx context.Context, source string) string {
 
 // ShelfNotesFor are the notes a task's agent reads on its own, by path, whatever kamar.yaml says of learning: those
 // of the shelves of its repository, which reach it on each file they cite or apply to, and the user's preferences, the
-// only notes of me/ a task gets, each with when it was last written; nil when its repository has no shelf.
+// only notes of me/ a task gets, each with when it was last written; nil when its repository has no shelf. A shared
+// decision that one of its project takes the place of is among them, as the project's links to it: the hook marks it.
 func (s *Strange) ShelfNotesFor(ctx context.Context, t store.Task) map[string]memory.NoteCopy {
 	shelves := s.ShelvesFor(ctx, t)
 	if len(shelves) == 0 {
@@ -130,17 +132,17 @@ func (s *Strange) ShelfNotesFor(ctx context.Context, t store.Task) map[string]me
 	return out
 }
 
-// shelfFor is the shelf where what a task on a repository learned goes: its project's in the brain, or one named
-// after kamar's project of the repository, or after the repository; known says whether remotes.yaml ties the
-// repository to it.
+// shelfFor is the shelf where what a task on a repository learned goes: its project's in the brain, never one it
+// shares with others, or one named after kamar's project of the repository, or after the repository; known says
+// whether remotes.yaml ties the repository to it.
 func (s *Strange) shelfFor(ctx context.Context, source string) (shelf string, known bool) {
-	return s.shelfOf(source, s.shelvesOf(ctx, source))
+	return s.shelfOf(source, s.remoteName(ctx, source))
 }
 
-// shelfOf is shelfFor, once the shelves remotes.yaml ties the repository at source to are known.
-func (s *Strange) shelfOf(source string, tied []string) (shelf string, known bool) {
-	if len(tied) > 0 {
-		return tied[0], true
+// shelfOf is shelfFor, once the name of the repository at source on GitHub, owner/name, is known.
+func (s *Strange) shelfOf(source, remote string) (shelf string, known bool) {
+	if rm, ok := (memory.Brain{Store: s.Store}).RemoteOf(remote); ok && rm.Project != "" {
+		return rm.Project, true
 	}
 	for _, name := range []string{s.Config.Get().ProjectOf(source), repo.Name(source)} {
 		if id, err := memory.Stem(strings.ToLower(name)); err == nil {
@@ -272,7 +274,7 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 			}
 			return false
 		})
-		if l.Rewrites() && !s.rewritable(l.Target, l.Everywhere) {
+		if l.Rewrites() && !s.rewritable(l.Target, project, l.Everywhere) {
 			l.Action, l.Target, l.Supersedes = memory.Add, "", nil
 		}
 		on := project
@@ -598,11 +600,11 @@ func (s *Strange) keepLearned(it store.Item, ln *store.LearnedNote, why string) 
 	ln.Outcome, ln.Reason, ln.Why = store.NoteKept, "", cmp.Or(why, ln.Why)
 }
 
-// rewritable says whether a note a lesson rewrites is in the brain, on me/ for a preference of the user's and on a
-// project's shelf for the rest, as the notes a task weighs what it learned against are.
-func (s *Strange) rewritable(p string, everywhere bool) bool {
+// rewritable says whether a note a lesson rewrites is in the brain, on me/ for a preference of the user's and on the
+// shelf of the task's project for the rest: one it shares with other repositories only reads.
+func (s *Strange) rewritable(p, project string, everywhere bool) bool {
 	shelf, archived := memory.ShelfOf(p)
-	if !memory.IsNote(p) || archived || (shelf == "me") != everywhere {
+	if !memory.IsNote(p) || archived || (shelf == "me") != everywhere || !everywhere && shelf != project {
 		return false
 	}
 	_, err := s.Store.BrainFile(p)
@@ -1031,8 +1033,8 @@ func mergeLearned(before, now []store.LearnedNote) []store.LearnedNote {
 	return out
 }
 
-// ShelvesFor are the shelves of the brain of a task's repository: those remotes.yaml ties it to, and the one where what
-// its tasks learn goes, but me, the user's own.
+// ShelvesFor are the shelves of the brain of a task's repository: the one where what its tasks learn goes first, and
+// those remotes.yaml ties it to, but me, the user's own.
 func (s *Strange) ShelvesFor(ctx context.Context, t store.Task) []string {
 	_, files := s.ReachOf(t.Source, s.remoteName(ctx, t.Source))
 	return files
@@ -1043,22 +1045,20 @@ func (s *Strange) ShelvesFor(ctx context.Context, t store.Task) []string {
 // they cite or apply to, as ShelvesFor says.
 func (s *Strange) ReachOf(source, name string) (start, files []string) {
 	start = memory.Brain{Store: s.Store}.ShelvesOf([]string{name})
-	return start, slices.DeleteFunc(s.withHome(source, start), func(shelf string) bool { return shelf == "me" })
+	home, _ := s.shelfOf(source, name)
+	return start, slices.DeleteFunc(ownFirst(home, start), func(shelf string) bool { return shelf == "me" })
 }
 
-// learnShelves are the shelves what a task learns is judged against: its repository's, and the one where what it learns
-// goes, which is me when the repository has no project.
+// learnShelves are the shelves what a task learns is judged against: the one where what it learns goes, which is me
+// when the repository has no project, and its repository's others.
 func (s *Strange) learnShelves(ctx context.Context, t store.Task) []string {
-	return s.withHome(t.Source, s.shelvesOf(ctx, t.Source))
+	project, _ := s.shelfFor(ctx, t.Source)
+	return ownFirst(project, s.shelvesOf(ctx, t.Source))
 }
 
-// withHome are the shelves remotes.yaml ties the repository at source to, with the one where what is learned on it goes.
-func (s *Strange) withHome(source string, tied []string) []string {
-	shelves := slices.Clone(tied)
-	if home, _ := s.shelfOf(source, tied); !slices.Contains(shelves, home) {
-		shelves = append(shelves, home)
-	}
-	return shelves
+// ownFirst are shelves with own, the one a repository's work writes to, before the rest.
+func ownFirst(own string, shelves []string) []string {
+	return append([]string{own}, slices.DeleteFunc(slices.Clone(shelves), func(shelf string) bool { return shelf == own })...)
 }
 
 // BrainFor is the brain the notes a task learns are weighed and judged against, when kamar.yaml has tasks learn, and

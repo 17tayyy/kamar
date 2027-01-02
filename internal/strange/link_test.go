@@ -55,7 +55,7 @@ func TestARepositoryWithoutProjectIsTiedToTheShelfOfWhatItLearned(t *testing.T) 
 	}
 	f, r := remotesOf(t, s)
 	t.Logf("remotes.yaml after the task:\n%s", f.Content)
-	if got := r["acme/errors"]; got != (memory.Remote{Project: "acme", Dir: "errors"}) {
+	if got := r["acme/errors"]; !got.Equal(memory.Remote{Project: "acme", Dir: "errors"}) {
 		t.Errorf("acme/errors in remotes.yaml = %+v, want project acme and dir errors", got)
 	}
 	if _, err := s.Decide(ctx, p.ID, []int{1}, false); err != nil {
@@ -107,7 +107,7 @@ func TestTyingARepositoryKeepsTheEntriesThatWere(t *testing.T) {
 		t.Errorf("remotes.yaml = %+v, want %+v", r, want)
 	}
 	for name, rm := range want {
-		if r[name] != rm {
+		if !r[name].Equal(rm) {
 			t.Errorf("%s = %+v, want %+v", name, r[name], rm)
 		}
 	}

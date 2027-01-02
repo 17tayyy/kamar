@@ -115,10 +115,18 @@ func (s *Strange) CheckBrain(ctx context.Context) (BrainCheck, error) {
 	if of, err := notemarks.Load(s.Store, use, s.clock()); err == nil {
 		confused = notemarks.Utilities(of, use).Confused
 	}
-	rep, err := check.Run(ctx, check.Options{Brain: dir, Repos: s.brainRepos(ctx), Tracker: tracker, Ref: "origin/HEAD", Confused: confused})
+	repos, shared := s.brainRepos(ctx)
+	rep, err := check.Run(ctx, check.Options{Brain: dir, Repos: repos, Tracker: tracker, Ref: "origin/HEAD", Confused: confused})
 	if err != nil {
 		return BrainCheck{}, err
 	}
+	// What a note that is only shared leaves for a release is done once each repository that reads it has released, which
+	// no single release says: the next release of each lists it. Nor does one merge say it of a pending: main, which
+	// nothing warns of nor lists.
+	rep.Findings = slices.DeleteFunc(rep.Findings, func(f check.Finding) bool {
+		shelf, _ := memory.ShelfOf(filepath.ToSlash(f.Note))
+		return shared[shelf] && f.Deploy()
+	})
 	prev := s.BrainChecked()
 	bc := BrainCheck{At: s.clock().UTC(), Notes: rep.Notes, Findings: rep.Findings, Skipped: rep.Skipped, Fixes: map[string]BrainFix{}}
 	still := map[string]bool{}
@@ -197,39 +205,51 @@ func (s *Strange) brainCopy() (string, error) {
 	return dir, os.MkdirAll(filepath.Join(dir, "me"), 0o700)
 }
 
-// brainRepos are kamar's clones of the user's repositories, by the brain's shelf of their project. A clone goes by
-// the name of the folder the user keeps the repository in, which the notes cite its files by, when the brain knows it
-// and it is not the clone's: through a link of that name to the clone.
-func (s *Strange) brainRepos(ctx context.Context) map[string][]string {
-	out := map[string][]string{}
+// brainRepos are kamar's clones of the user's repositories, by the brain's shelf whose notes are checked against them:
+// that of their project, and each shelf they share with others that is no clone's project, which shared says, as its
+// notes cite the files of those that read it. A clone goes by the name of the folder the user keeps the repository in,
+// which the notes cite its files by, when the brain knows it and it is not the clone's: through a link of that name to
+// the clone.
+func (s *Strange) brainRepos(ctx context.Context) (repos map[string][]string, shared map[string]bool) {
+	repos, shared = map[string][]string{}, map[string]bool{}
+	readers := map[string][]string{}
 	links := filepath.Join(s.Data, "brain-check-repos")
 	for _, r := range s.Config.Get().Repos {
 		clone := repo.CloneDir(s.Data, r.Source)
 		if !repo.IsCheckout(clone) {
 			continue
 		}
-		if gr := s.remoteName(ctx, r.Source); gr != "" {
-			if rm, ok := (memory.Brain{Store: s.Store}).RemoteOf(gr); ok && rm.Dir != "" && rm.Dir != filepath.Base(clone) && filepath.IsLocal(rm.Dir) &&
-				!strings.ContainsAny(rm.Dir, `/\`) {
-				link := filepath.Join(links, rm.Dir)
-				_ = os.MkdirAll(links, 0o700)
-				if target, err := os.Readlink(link); err != nil || target != clone {
-					_ = os.Remove(link)
-					if os.Symlink(clone, link) == nil {
-						clone = link
-					}
-				} else {
+		rm, ok := memory.Brain{Store: s.Store}.RemoteOf(s.remoteName(ctx, r.Source))
+		if !ok {
+			continue
+		}
+		if rm.Dir != "" && rm.Dir != filepath.Base(clone) && filepath.IsLocal(rm.Dir) && !strings.ContainsAny(rm.Dir, `/\`) {
+			link := filepath.Join(links, rm.Dir)
+			_ = os.MkdirAll(links, 0o700)
+			if target, err := os.Readlink(link); err != nil || target != clone {
+				_ = os.Remove(link)
+				if os.Symlink(clone, link) == nil {
 					clone = link
 				}
+			} else {
+				clone = link
 			}
 		}
-		for _, shelf := range s.shelvesOf(ctx, r.Source) {
-			if shelf != "me" && !slices.Contains(out[shelf], clone) {
-				out[shelf] = append(out[shelf], clone)
+		if own := rm.Project; own != "" && own != "me" && !slices.Contains(repos[own], clone) {
+			repos[own] = append(repos[own], clone)
+		}
+		for _, shelf := range rm.Shared() {
+			if !slices.Contains(readers[shelf], clone) {
+				readers[shelf] = append(readers[shelf], clone)
 			}
 		}
 	}
-	return out
+	for shelf, clones := range readers {
+		if repos[shelf] == nil {
+			repos[shelf], shared[shelf] = clones, true
+		}
+	}
+	return repos, shared
 }
 
 // remoteName is a repository's owner/name on GitHub, empty when kamar cannot tell.
@@ -484,7 +504,8 @@ func (s *Strange) fixNote(ctx context.Context, f store.BrainFile, findings []che
 // commits and where they are, and the names of the notes a link could mean.
 func (s *Strange) evidence(ctx context.Context, notePath string, findings []check.Finding) string {
 	clones := map[string]string{}
-	for _, dirs := range s.brainRepos(ctx) {
+	repos, _ := s.brainRepos(ctx)
+	for _, dirs := range repos {
 		for _, d := range dirs {
 			clones[filepath.Base(d)] = d
 		}

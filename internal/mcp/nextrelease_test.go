@@ -403,3 +403,19 @@ func TestKamarsRepositoryShipsOnMergeWithTheVersionItsUpdateInstalled(t *testing
 		t.Errorf("with on_merge: false = %+v", v)
 	}
 }
+
+func TestTheNextReleaseCarriesTheNotesOfASharedShelf(t *testing.T) {
+	s := nextWorld(t, config.Release{})
+	note := "---\nname: licences\ndescription: Check the licences of the fonts\nkind: project\npending: release\n---\nCheck them.\n"
+	for p, content := range map[string]string{"projects/common/licences.md": note, "projects/other/more.md": strings.ReplaceAll(note, "licences", "more"),
+		"remotes.yaml": "acme/api:\n  project: api\n  dir: api\n  also: [common]\n"} {
+		if _, err := s.Store.PutBrain(p, []byte(content), "", "test", "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var v nextReleaseView
+	asOK(t, s, "", "get_next_release", `{}`, &v)
+	if len(v.Notes) != 2 || v.Notes[0].Name != "precios-pre" || v.Notes[1].Name != "licences" {
+		t.Errorf("notes = %+v, want the project's and then the shared one", v.Notes)
+	}
+}

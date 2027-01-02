@@ -205,9 +205,10 @@ func (b Brain) workNotes(shelves []string, repo string) (everywhere, project []*
 		about int
 	}
 	var mine, theirs []found
+	overruled := Overruled(files, shelves)
 	for _, f := range files {
 		shelf, archived := ShelfOf(f.Path)
-		if archived || !IsNote(f.Path) {
+		if archived || !IsNote(f.Path) || overruled[f.Path] != "" {
 			continue
 		}
 		n, err := note.Parse(f.Content)

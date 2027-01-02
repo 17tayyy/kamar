@@ -71,7 +71,8 @@ type Task struct {
 	// NoteWords are what the user said of the notes they corrected among those of Brain and Preferences, by path, as an
 	// agent reads it beside each, and of those of their shelves now in the archive, which no agent is given.
 	NoteWords map[string]string
-	// Shelves are the shelves of the brain of the task's repository: the notes of t.ShelfNotes, t.Brain and
+	// Shelves are the shelves of the brain of the task's repository, that of its project first, the only one what the
+	// task learns changes, and then those it shares with other repositories: the notes of t.ShelfNotes, t.Brain and
 	// t.Decisions on them that cite or apply to a file reach its agent as it reads or changes it, and it can search them.
 	Shelves []string
 	// ShelfNotes are the notes of the brain the task's agent reads on its own, by path, whatever kamar.yaml says of

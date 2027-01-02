@@ -30,6 +30,37 @@ commit. The block is marked from kamar's clone of the repository on the server: 
 repository, which makes that clone, and a task on a repository kamar.yaml does not have, get it unmarked,
 though the notes still come marked on each file.
 
+## Projects several repositories share
+
+The brain's `remotes.yaml` says which project each repository belongs to. `kamar link` and kamar's server add
+the entries; by hand, `also` names other projects of the brain whose notes the repository reads too, such as
+one that several repositories share:
+
+```yaml
+acme/shop:
+  project: shop
+  dir: shop
+  also: [storefronts]
+```
+
+Their notes reach its tasks and its sessions as those of `project` do: on a file, with a message, in a task's
+block and in its copy to search; a session hears of them when it starts. They are only read: what a task
+learns or you decide on a pull request goes to `project`. When you decide against a shared decision, the
+project's note says so and takes its place there: on a file, the shared one comes marked as superseded. The
+others that read it keep it. The check of the brain reads a shared note against the repositories that read it.
+When the note is of no repository's own `project`, the check does not say that its `pending` is due: the next
+release of each repository lists one with `pending: release`, but nothing warns of one with `pending: main`, nor
+lists it.
+
+`also` is a flat list: the `also` of those projects' own repositories adds nothing. A name the brain does not
+have is left out, and so is what is neither a name nor a list, with a line in the log. The end of a session and
+`kamar link` keep each `also` as you wrote it. In a brain that is a git repository, the session's commit leaves
+`remotes.yaml` out, and a commit of its own takes it when it changed.
+
+Update kamar on every computer connected to your server before you write the first `also`. An older kamar does
+not know it: when a session ends there, or on `kamar link`, it writes the file without it and sends it so, and
+the `also` is lost on the server and on the other computers too.
+
 ## The search
 
 One search finds the brain's notes for the hook of each message, the notes each task's agent gets, the
