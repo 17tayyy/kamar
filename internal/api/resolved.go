@@ -25,13 +25,15 @@ const (
 // boardResolved is something that waited for the user and was settled today: a pull request a person merged,
 // a task they had go on, dropped or left as it is, the decisions of a pull request they settled, or a proposal they decided.
 type boardResolved struct {
-	Title    string    `json:"title"`
-	Project  string    `json:"project,omitempty"`
-	Task     string    `json:"task,omitempty"`
-	Pull     string    `json:"pull,omitempty"`
-	Proposal string    `json:"proposal,omitempty"`
-	How      string    `json:"how"`
-	At       time.Time `json:"at"`
+	Title    string `json:"title"`
+	Project  string `json:"project,omitempty"`
+	Task     string `json:"task,omitempty"`
+	Pull     string `json:"pull,omitempty"`
+	Proposal string `json:"proposal,omitempty"`
+	How      string `json:"how"`
+	// Missing is how many issues of a proposal the user left uncreated.
+	Missing int       `json:"missing,omitempty"`
+	At      time.Time `json:"at"`
 }
 
 // resolvedMost is how many of what the user settled today the board gives.
@@ -102,22 +104,34 @@ func (b boardReads) resolved(today time.Time) ([]boardResolved, error) {
 			}
 		}
 	}
-	proposals, err := b.Store.ProposalsDecidedSince(today)
+	proposals, err := b.Store.ProposalsSettledSince(today)
 	if err != nil {
 		return nil, err
 	}
 	for _, p := range proposals {
 		how := map[store.ProposalState]string{store.Approved: resolvedApproved, store.Rejected: resolvedDropped}[p.State]
 		i := slices.IndexFunc(p.Items, func(it store.Item) bool { return it.Kind != store.ItemNote })
-		if how == "" || i < 0 {
+		// One with issues missing waits for the user again, or kamar tries them.
+		if how == "" || i < 0 || !p.Missed.IsZero() {
 			continue
+		}
+		r := boardResolved{Proposal: p.ID, How: how, At: p.Decided}
+		if !p.Settled.IsZero() {
+			r.At = p.Settled
+		}
+		for _, it := range p.Items {
+			if it.Made != nil && it.Made.State == store.IssueLeft {
+				r.How = resolvedLeft
+				r.Missing++
+			}
 		}
 		it := p.Items[i]
 		repo := it.Repo
 		if repo == "" && it.Source != "" {
 			repo = b.Tools.RepoOf(b.ctx, it.Source)
 		}
-		add(boardResolved{Title: firstLine(order.Or(it.Title, it.Task, p.Why), 120), Proposal: p.ID, How: how, At: p.Decided}, repo)
+		r.Title = firstLine(order.Or(it.Title, it.Task, p.Why), 120)
+		add(r, repo)
 	}
 	slices.SortStableFunc(all, func(x, y boardResolved) int {
 		return order.Or(y.At.Compare(x.At), order.Compare(x.Title, y.Title))

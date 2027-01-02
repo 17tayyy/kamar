@@ -445,6 +445,41 @@ func executeIn(t *testing.T, stdin string, args ...string) (string, error) {
 	return out.String(), err
 }
 
+func TestProposalsShowsThoseWithAnIssueThatWasNotCreated(t *testing.T) {
+	data, conf := t.TempDir(), t.TempDir()
+	t.Setenv("KAMAR_DATA", data)
+	t.Setenv("XDG_CONFIG_HOME", conf)
+	if _, err := execute(t, "tasks"); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(filepath.Join(data, "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	p, _ := st.Propose(store.Proposal{Why: "The report.", Items: []store.Item{{Kind: store.ItemIssue, Title: "Rotate the logs", Team: "OPS"}}})
+	if _, err := st.Approve(p.ID, []int{0}); err != nil {
+		t.Fatal(err)
+	}
+	is := func(state, outcome string) {
+		if _, _, err := st.ChangeItem(p.ID, 0, func(it *store.Item) bool {
+			it.Made, it.Outcome = &store.IssueMade{State: state}, outcome
+			return true
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	is(store.IssueFailed, "not created: no room")
+	out, err := execute(t, "proposals")
+	if err != nil || !strings.Contains(out, "approved ") || !strings.Contains(out, "1. not created: no room") || !strings.Contains(out, "in kamar's app") || strings.Contains(out, "kamar approve") {
+		t.Errorf("proposals = %v\n%s", err, out)
+	}
+	is(store.IssueCreated, "created OPS-1")
+	if out, err := execute(t, "proposals"); err != nil || !strings.Contains(out, "no proposals wait for you") {
+		t.Errorf("proposals once it is created = %v\n%s", err, out)
+	}
+}
+
 func TestDecidingWhatKamarProposes(t *testing.T) {
 	data, conf := t.TempDir(), t.TempDir()
 	t.Setenv("KAMAR_DATA", data)

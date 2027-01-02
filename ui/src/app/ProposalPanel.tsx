@@ -7,7 +7,9 @@ import {
   approve,
   dropProposal,
   failedOf,
+  isBack,
   isPublic,
+  leaveProposal,
   ofTask,
   onlyIssues,
   onlyNotes,
@@ -27,6 +29,7 @@ import { link, navigate } from "~/router";
 import { plain as unmarked } from "~/work/fold";
 import { ago } from "~/work/format";
 import { Label } from "./BoardBits";
+import { unsettle } from "./inboxView";
 import { Meta, Sheet } from "./ItemPanel";
 import { box, focus, headline, mainButton, plainButton, smallButton } from "./look";
 import { settingsLink } from "./settingsNav";
@@ -58,12 +61,22 @@ export function ProposalPanel({ p, full, reviewing, done, open }: Props) {
   const anyone = [...new Set(p.items.flatMap((i, at) => (keep.includes(at) && isPublic(p, i) ? [i.repo!] : [])))];
   const next = () => reviewing && done(true);
   const failed = failedOf(p);
+  const back = isBack(p);
+  const work = proposalWork(p.id);
+  const undone = () => unsettle(work);
+  const reopen = () => navigate(workHere(work));
+  // What waited gives way to the next as it is tried again; what did not, as something settled today, stays to say how it goes.
+  const retry = (one?: number) => {
+    const passes = reviewing && back;
+    void retryIssues(p, one, passes ? reopen : undefined);
+    if (passes) next();
+  };
   const drop = (
     <button
       className={plain}
       data-deed="discard"
       onClick={() => {
-        dropProposal(p);
+        dropProposal(p, undone);
         next();
       }}
       type="button"
@@ -80,7 +93,7 @@ export function ProposalPanel({ p, full, reviewing, done, open }: Props) {
           data-deed="create"
           disabled={!keep.length}
           onClick={() => {
-            void approve(p, keep, reviewing ? () => navigate(workHere(proposalWork(p.id))) : undefined);
+            void approve(p, keep, reviewing ? reopen : undefined);
             next();
           }}
           type="button"
@@ -92,12 +105,30 @@ export function ProposalPanel({ p, full, reviewing, done, open }: Props) {
     ) : (
       drop
     );
-  else if (failed)
+  else if (failed || back)
+    // On a phone both may not fit side by side.
     foot = (
-      <button className={main} data-deed="retry" onClick={() => void retryIssues(p)} type="button">
-        <RotateCcw />
-        {tn("prop.retry", failed)}
-      </button>
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 phone:*:flex-auto">
+        {failed > 0 && (
+          <button className={main} data-deed="retry" onClick={() => retry()} type="button">
+            <RotateCcw />
+            {tn("prop.retry", failed)}
+          </button>
+        )}
+        {back && (
+          <button
+            className={plain}
+            data-deed="leave"
+            onClick={() => {
+              leaveProposal(p.id, p.report_of, undone);
+              next();
+            }}
+            type="button"
+          >
+            {t("board.menu.leave")}
+          </button>
+        )}
+      </div>
     );
   return (
     <Sheet foot={foot} full={full}>
@@ -128,7 +159,7 @@ export function ProposalPanel({ p, full, reviewing, done, open }: Props) {
             key={i}
             p={p}
             pick={pending && decides ? { on: !left.includes(i), set: (on) => setLeft((was) => (on ? was.filter((x) => x !== i) : [...was, i])) } : undefined}
-            retry={() => void retryIssues(p, i)}
+            retry={() => retry(i)}
           />
         ))}
       </ul>
@@ -267,6 +298,13 @@ function Came({ item, retry }: { item: ProposedItem; retry: () => void }) {
           {!!made.missing?.length && <span className="block text-app-mut">{t("prop.missing", { labels: made.missing.join(", ") })}</span>}
         </span>
       </div>
+    );
+  if (made.state === "left")
+    return (
+      <p className={cn(came, "text-app-mut")}>
+        <X />
+        {t(made.maybe ? "prop.leftMaybe" : "prop.leftMissing")}
+      </p>
     );
   if (made.state === "failed")
     return (

@@ -341,6 +341,8 @@ plan is `timer`.
   kamar could not do it.
 - Under what waits, "Settled today" has what the user did today with it and how, in `app-mut`: "Merged", "Answered",
   "Dropped"... Only what a person settled: what kamar merges alone is in the history. A row opens it to be read again.
+  An accepted proposal is not there while it waits again. It goes in the day the last of its issues is created, or is taken
+  off the inbox, and then says how many were "left uncreated".
 - With nothing left it says "All caught up", over what was settled today.
 - The project chosen in the bar filters the list. The number in the bar is of all.
 - What did not work out has "Take it off the inbox", «Quitar de la Bandeja», which takes it off the inbox and the board and
@@ -551,10 +553,16 @@ plan is `timer`.
 - What kamar proposes is decided there too. The issues of a report say which report they come from, and each where it would
   be created, its labels and, folded, its text. All come marked: "Create the 5" and "Discard". When anyone will be able to
   read some of them, it says so on `app-amber-soft` before they are created.
-- "Create" is done at once and "Discard" can be undone for 5 s. The proposal no longer waits as soon as it is decided, and its
+- "Create" is done at once and "Discard" can be undone for 5 s. The proposal stops waiting as it is decided, and its
   issues are created after, one by one in sight. The panel stays, and says of each its link or why it was not created; "Try
   again" creates only those. One whose answer was lost may be there: it says so, and has a button of its own.
   In "Review" what is next takes its place, and a notice says what came of the issues.
+- When an issue was not created, or kamar does not know, the accepted proposal waits again, as soon as that is known: in
+  the inbox, its number and the summary of the day. Its row has the title of the first that is missing with the sign of what
+  did not work out, how many are, "1 not created · 1 may be there", and when it failed. While kamar creates them it is not
+  there. Trying again takes it off and passes to the next, as accepting it does, and a notice says how it went.
+- "Take it off the inbox", in its panel and in the menu of its row, leaves those uncreated, as if they had been discarded,
+  and can be undone for 5 s. If another device is trying them again, it stays and a notice says so.
 - One decided on another device, or replaced by that of a new round, says so, and leads to the new one.
 - A proposal of anything else is read, and can only be discarded.
 - The setup kamar proposes for a repository opens in Settings, Projects, with the proposal or why there is none. Only in "Go

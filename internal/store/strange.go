@@ -159,6 +159,8 @@ const (
 	IssueFailed   = "failed"
 	// IssueUnsure is one whose answer was lost: it may be there, so only the user has kamar try it again.
 	IssueUnsure = "unsure"
+	// IssueLeft is one the user left uncreated, with Maybe when it may be there.
+	IssueLeft = "left"
 )
 
 // Why an issue was not created, or why kamar could not look for one that is unsure, for the app to say it in the user's
@@ -202,6 +204,26 @@ type Proposal struct {
 	State        ProposalState
 	Created      time.Time
 	Decided      time.Time
+	// Missed is when an issue the user approved was last not created, or its answer lost, until none is missing. Settled is
+	// when the last of its issues was created, or the user left uncreated those that were missing.
+	Missed  time.Time
+	Settled time.Time
+}
+
+// Missing says whether the user approved an issue and it was not created, or kamar does not know.
+func (it Item) Missing() bool {
+	return it.Made != nil && (it.Made.State == IssueFailed || it.Made.State == IssueUnsure)
+}
+
+// InHand says whether kamar is to create an issue, or is creating it.
+func (it Item) InHand() bool {
+	return it.Made != nil && (it.Made.State == IssueWaits || it.Made.State == IssueCreating)
+}
+
+// Back says whether a proposal the user approved waits for them again, as some of its issues were not created. While kamar
+// creates any it does not.
+func (p Proposal) Back() bool {
+	return !p.Missed.IsZero() && slices.ContainsFunc(p.Items, Item.Missing) && !slices.ContainsFunc(p.Items, Item.InHand)
 }
 
 // Brain says whether the proposal only changes the user's brain, which the reviewer of the notes settles.
@@ -662,15 +684,15 @@ func (s *Store) SetProposalTask(id, task string) error {
 	return affected(res, err, fmt.Errorf("proposal %s has a task already, or is not there", id))
 }
 
-const proposalColumns = `id, conversation, task, replaced_by, why, items, state, created_at, decided_at`
+const proposalColumns = `id, conversation, task, replaced_by, why, items, state, created_at, decided_at, missed_at, settled_at`
 
 func scanProposal(row scanner) (Proposal, error) {
 	var p Proposal
-	var items, created, decided string
-	if err := row.Scan(&p.ID, &p.Conversation, &p.Task, &p.ReplacedBy, &p.Why, &items, &p.State, &created, &decided); err != nil {
+	var items, created, decided, missed, settled string
+	if err := row.Scan(&p.ID, &p.Conversation, &p.Task, &p.ReplacedBy, &p.Why, &items, &p.State, &created, &decided, &missed, &settled); err != nil {
 		return p, err
 	}
-	p.Created, p.Decided = parse(created), parse(decided)
+	p.Created, p.Decided, p.Missed, p.Settled = parse(created), parse(decided), parse(missed), parse(settled)
 	return p, json.Unmarshal([]byte(items), &p.Items)
 }
 
@@ -696,9 +718,16 @@ func (s *Store) Proposals(conversation string, pendingOnly bool, limit int) ([]P
 		ORDER BY created_at DESC, rowid DESC LIMIT ?`, scanProposal, conversation, conversation, pendingOnly, Pending, limit)
 }
 
-// ProposalsDecidedSince are the proposals settled from since on, the latest first.
-func (s *Store) ProposalsDecidedSince(since time.Time) ([]Proposal, error) {
-	return many(s.read, `SELECT `+proposalColumns+` FROM proposals WHERE decided_at >= ? ORDER BY decided_at DESC, rowid DESC`, scanProposal, fromStamp(since))
+// MissingIssues are the approved proposals with issues that were not created, or may not be, also while kamar tries them
+// again, the latest to fail first.
+func (s *Store) MissingIssues() ([]Proposal, error) {
+	return many(s.read, `SELECT `+proposalColumns+` FROM proposals WHERE missed_at != '' ORDER BY missed_at DESC, rowid DESC`, scanProposal)
+}
+
+// ProposalsSettledSince are the proposals decided from since on, and those whose issues were all created or left since, the
+// latest decided first.
+func (s *Store) ProposalsSettledSince(since time.Time) ([]Proposal, error) {
+	return many(s.read, `SELECT `+proposalColumns+` FROM proposals WHERE decided_at >= ?1 OR settled_at >= ?1 ORDER BY decided_at DESC, rowid DESC`, scanProposal, fromStamp(since))
 }
 
 // Decide settles a pending proposal as approved or rejected, so that only one decision ever takes it.
@@ -745,6 +774,50 @@ func (s *Store) ChangeItem(id string, i int, change func(*Item) bool) (Proposal,
 	return p, took && err == nil, err
 }
 
+// ErrTrying marks a proposal whose issues kamar is creating.
+var ErrTrying = errors.New("its issues are being created")
+
+// LeaveIssues leaves uncreated the issues a proposal waits for the user again for, and says which, by their index. It does
+// not while kamar tries them again, ErrTrying, nor once none is missing, ErrDecided.
+func (s *Store) LeaveIssues(id string) (Proposal, []int, error) {
+	var left []int
+	p, err := s.changeProposal(id, func(p *Proposal) error {
+		if slices.ContainsFunc(p.Items, Item.InHand) {
+			return fmt.Errorf("proposal %s: %w", id, ErrTrying)
+		}
+		if !p.Back() {
+			return fmt.Errorf("proposal %s is %w, and no issue of it is missing", id, ErrDecided)
+		}
+		for i := range p.Items {
+			it := &p.Items[i]
+			if !it.Missing() {
+				continue
+			}
+			m := *it.Made
+			m.Maybe, m.State = m.State == IssueUnsure, IssueLeft
+			it.Made, it.Outcome = &m, "left uncreated by the user, "+it.Outcome
+			left = append(left, i)
+		}
+		return nil
+	})
+	return p, left, err
+}
+
+// follow keeps when an issue of the proposal was last not created and when the last was settled, by how they stood before.
+func (p *Proposal) follow(before []Item) {
+	open := func(items []Item) bool {
+		return slices.ContainsFunc(items, func(it Item) bool { return it.Missing() || it.InHand() })
+	}
+	for i, it := range p.Items {
+		if it.Missing() && !before[i].Missing() {
+			p.Missed = time.Now()
+		}
+	}
+	if open(before) && !open(p.Items) {
+		p.Missed, p.Settled = time.Time{}, time.Now()
+	}
+}
+
 func (s *Store) changeProposal(id string, change func(*Proposal) error) (Proposal, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -758,18 +831,22 @@ func (s *Store) changeProposal(id string, change func(*Proposal) error) (Proposa
 	if err != nil {
 		return p, err
 	}
+	before := slices.Clone(p.Items)
 	if err := change(&p); err != nil {
 		return p, err
 	}
+	p.follow(before)
 	items, err := json.Marshal(p.Items)
 	if err != nil {
 		return p, err
 	}
-	decided := ""
-	if !p.Decided.IsZero() {
-		decided = stamp(p.Decided)
+	// An issue may fail twice in a second, and the app tells one from the other by when.
+	missed := ""
+	if !p.Missed.IsZero() {
+		missed = p.Missed.UTC().Format("2006-01-02T15:04:05.000Z07:00")
 	}
-	if _, err := tx.Exec(`UPDATE proposals SET state = ?, items = ?, decided_at = ? WHERE id = ?`, p.State, string(items), decided, id); err != nil {
+	if _, err := tx.Exec(`UPDATE proposals SET state = ?, items = ?, decided_at = ?, missed_at = ?, settled_at = ? WHERE id = ?`,
+		p.State, string(items), stampOrNone(p.Decided), missed, stampOrNone(p.Settled), id); err != nil {
 		return p, err
 	}
 	return p, tx.Commit()
@@ -779,9 +856,7 @@ func (s *Store) changeProposal(id string, change func(*Proposal) error) (Proposa
 func (s *Store) CreatingIssues() ([]Proposal, error) {
 	all, err := many(s.read, `SELECT `+proposalColumns+` FROM proposals WHERE state = ? AND items LIKE '%"made":%' ORDER BY created_at, rowid`, scanProposal, Approved)
 	return slices.DeleteFunc(all, func(p Proposal) bool {
-		return !slices.ContainsFunc(p.Items, func(it Item) bool {
-			return it.Made != nil && (it.Made.State == IssueWaits || it.Made.State == IssueCreating)
-		})
+		return !slices.ContainsFunc(p.Items, Item.InHand)
 	}), err
 }
 
@@ -829,7 +904,7 @@ var versioned = []struct {
 		lengths: []string{"text", "report", "error", "publish", "demoted", "investigates"}, each: []string{"state", "start_mode", "after_tasks", "position"}},
 	{table: "conversations", latest: []string{"updated_at"}},
 	{table: "messages"},
-	{table: "proposals", latest: []string{"decided_at"}, lengths: []string{"items"}},
+	{table: "proposals", latest: []string{"decided_at", "missed_at", "settled_at"}, lengths: []string{"items"}},
 	{table: "pulls", latest: []string{"updated_at"}, lengths: []string{"pull", "brief", "brief_sha", "brief_asked"}},
 	{table: "releases", lengths: []string{"pulls", "notes"}},
 	{table: "usage", latest: []string{"updated_at"}},

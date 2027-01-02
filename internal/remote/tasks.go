@@ -108,6 +108,7 @@ type proposal struct {
 	Items        []store.Item `json:"items"`
 	Created      time.Time    `json:"created"`
 	Decided      *time.Time   `json:"decided"`
+	Missed       *time.Time   `json:"missed"`
 }
 
 func (p proposal) proposal() store.Proposal {
@@ -115,6 +116,9 @@ func (p proposal) proposal() store.Proposal {
 		ReplacedBy: p.ReplacedBy, Items: p.Items, Created: p.Created}
 	if p.Decided != nil {
 		out.Decided = *p.Decided
+	}
+	if p.Missed != nil {
+		out.Missed = *p.Missed
 	}
 	return out
 }

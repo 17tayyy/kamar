@@ -8,11 +8,13 @@ import { t, tn, type Key } from "~/i18n";
 
 // What the user decides of what kamar proposes, and what came of it. internal/store/strange.go says what each field is.
 export interface IssueMade {
-  state: "waits" | "creating" | "created" | "failed" | "unsure";
+  state: "waits" | "creating" | "created" | "failed" | "unsure" | "left";
   ref?: string;
   why?: string;
   detail?: string;
   missing?: string[];
+  // maybe says that one left uncreated may be there.
+  maybe?: boolean;
 }
 
 export interface ProposalView extends Omit<Proposal, "items" | "state"> {
@@ -23,6 +25,8 @@ export interface ProposalView extends Omit<Proposal, "items" | "state"> {
   // report is the work whose report proposes the issues, or that learned what it has, and report_of what it was asked for.
   report?: string;
   report_of?: string;
+  // missed is when an issue of an accepted one was last not created, until none is missing.
+  missed?: string;
   items: ProposedItem[];
 }
 
@@ -76,6 +80,9 @@ export function whyUnsure(i: ProposedItem): string {
 const states = (p: ProposalView, state: IssueMade["state"]) => p.items.filter((i) => i.made?.state === state).length;
 export const failedOf = (p: ProposalView) => states(p, "failed");
 
+// isBack says whether an accepted proposal waits for the user again, as some of its issues were not created.
+export const isBack = (p: ProposalView) => !!p.missed && failedOf(p) + states(p, "unsure") > 0 && !states(p, "waits") && !states(p, "creating");
+
 // notes are the accepted changes to the brain that were done, or those that were not, as when a note changed meanwhile.
 // One that goes with its issue is neither: the issue says what comes of it.
 const notes = (p: ProposalView, done: boolean) =>
@@ -87,6 +94,7 @@ export const summaryOf = (p: ProposalView) =>
     [states(p, "created"), "prop.n.created"] as const,
     [states(p, "failed"), "prop.n.failed"] as const,
     [states(p, "unsure"), "prop.n.unsure"] as const,
+    [states(p, "left"), "prop.n.left"] as const,
     [states(p, "waits") + states(p, "creating"), "prop.n.creating"] as const,
     [p.items.filter((i) => i.kept && i.task_id).length, "prop.n.queued"] as const,
     [notes(p, true), "prop.n.saved"] as const,
@@ -170,20 +178,58 @@ export const approve = (p: ProposalView, keep: number[], tell?: () => void) =>
     ),
   );
 
-// retryIssues has kamar create again the issues it did not, or only the one at one, which it may have.
-export const retryIssues = (p: ProposalView, one?: number) =>
+// offInbox takes an accepted proposal off what waits. One that was not there, as an old one, is not counted once less.
+const offInbox = (p: ProposalView) => (isBack(p) ? both(offBoard(p.id), oneLess) : offBoard(p.id));
+
+// retryIssues has kamar create again the issues it did not, or only the one at one, which it may have. tell has a notice say
+// what came of them.
+export const retryIssues = (p: ProposalView, one?: number, tell?: () => void) =>
   thenRead(
     p.id,
-    act(() => api(`${proposalPath(p.id)}/retry`, { items: one === undefined ? [] : [one + 1], soon: true }), {
-      change: on(p.id, (now) => ({
-        ...now,
-        items: now.items.map((i, at) => ((one === undefined ? i.made?.state === "failed" : at === one && i.made && i.made.state !== "created") ? waits(i) : i)),
-      })),
-      failed: late(p.id),
-    }),
+    act(
+      async () => {
+        const now = await api<ProposalView>(`${proposalPath(p.id)}/retry`, { items: one === undefined ? [] : [one + 1], soon: true });
+        if (tell) whenMade(now, (made) => said(made, tell));
+      },
+      {
+        change: both(
+          on(p.id, (now) => ({
+            ...now,
+            items: now.items.map((i, at) => ((one === undefined ? i.made?.state === "failed" : at === one && i.made && i.made.state !== "created") ? waits(i) : i)),
+          })),
+          offInbox(p),
+        ),
+        failed: late(p.id),
+      },
+    ),
   );
 
-export const dropProposal = (p: ProposalView) =>
+const leaveIssues = (id: string) =>
+  api(`${proposalPath(id)}/leave`, {}).catch((e) => {
+    again(proposalPath(id));
+    throw e instanceof ApiError && e.status === 409 ? new Error(t(e.data.code === "trying" ? "prop.beingTried" : "prop.noneMissing")) : e;
+  });
+
+const leftIn = (now: ProposalView): ProposalView => ({
+  ...now,
+  missed: undefined,
+  items: now.items.map((i) => (i.made?.state === "failed" || i.made?.state === "unsure" ? { ...i, made: { ...i.made, state: "left", maybe: i.made.state === "unsure" } } : i)),
+});
+
+// leaveProposal takes an accepted proposal off the inbox, with the issues that are missing left uncreated. undone runs when
+// it comes back, by the user or by kamar.
+export const leaveProposal = (id: string, sub: string | undefined, undone: () => void) =>
+  undoable(t("prop.leftSaid"), () => leaveIssues(id), {
+    change: both(
+      on(id, (now) => (isBack(now) ? leftIn(now) : now)),
+      offBoard(id),
+      oneLess,
+    ),
+    sub,
+    undone,
+  });
+
+export const dropProposal = (p: ProposalView, undone?: () => void) =>
   undoable(t("prop.dropped"), () => decide(p.id, []), {
     change: both(
       on(p.id, (now) => (now.state === "pending" ? { ...now, state: "rejected" } : now)),
@@ -191,4 +237,5 @@ export const dropProposal = (p: ProposalView) =>
       oneLess,
     ),
     sub: p.report_of,
+    undone,
   });

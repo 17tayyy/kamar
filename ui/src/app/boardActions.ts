@@ -8,11 +8,13 @@ import { api, peek } from "~/data/api";
 import { answeredOne, asks, both, goesIn, lineOf, onEnded, taken, type BoardEnded, type BoardIssue, type BoardOption, type BoardWait, type Group, type Placed } from "~/data/board";
 import { draftOf, send as sendDraft, setDraft } from "~/data/drafts";
 import type { FrameComputer, FrameData, FrameProject } from "~/data/frame";
+import { leaveProposal, proposalWork } from "~/data/proposals";
 import { workHere } from "~/data/prs";
 import { issueWork, setupAddress, workAddress, workOf } from "~/data/whole";
 import { t, type Key } from "~/i18n";
 import { navigate } from "~/router";
 import { plain as unmarked } from "~/work/fold";
+import { unsettle } from "./inboxView";
 import { hold, landFrom } from "./land";
 import { dropIdea, dropIssue, ideaToIssue, moveOwn, putIdeaFirst, putOwnFirst, repoFor, started } from "./ownActions";
 import { dropWait } from "./waitActions";
@@ -150,6 +152,11 @@ export function publishAgain({ task: id = "", title, lacks }: Lacking) {
 export const leaveIt = ({ task: id = "", title }: Pick<BoardEnded, "task" | "title">) =>
   undoable(t("board.leftSaid"), () => api(`/tasks/${id}/leave`, {}), { change: onEnded(id, () => undefined), sub: unmarked(title) });
 
+// leaveMissing takes an accepted proposal off the inbox, with the issues that are missing left uncreated.
+function leaveMissing({ proposal = "", title }: BoardWait) {
+  return leaveProposal(proposal, unmarked(title), () => unsettle(proposalWork(proposal)));
+}
+
 function putFirst(id: string, title: string) {
   return act(() => api(`/tasks/${id}/start-mode`, { move: "top" }), { change: moved(id, "top"), says: t("board.isFirst"), sub: unmarked(title) });
 }
@@ -248,6 +255,7 @@ export function actionsOf(p: Placed, { frame, first, group }: Around): Action[] 
   if (to) out.push({ does: "link", label: "board.menu.link", run: () => copyAddress(to) });
   if (line && (line.state === "running" || line.state === "queued" || line.state === "waiting"))
     out.push({ does: "stop", label: line.state === "queued" ? "board.menu.unqueue" : "board.menu.stop", run: () => stopTask(line) });
+  if (p.column === "waiting" && p.card.missing && p.card.proposal) out.push({ does: "leave", label: "board.menu.leave", run: () => leaveMissing(p.card) });
   if (p.column === "ended" && p.card.kind === "failed") out.push({ does: "leave", label: "board.menu.leave", run: () => leaveIt(p.card) });
   if (p.column === "ideas") out.push({ does: "drop", label: "own.drop", run: () => dropIdea(p.card) });
   if (own) out.push({ does: "drop", label: "own.drop", run: () => dropIssue(own) });

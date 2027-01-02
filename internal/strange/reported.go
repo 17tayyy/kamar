@@ -20,7 +20,8 @@ import (
 )
 
 // Reported proposes, on the task's one proposal, the issues of its report in place of those of its earlier one. It leaves
-// out that of a defect that waits, or that the user approved and is open: approving both would create it twice.
+// out that of a defect that waits, or that the user approved and is open: approving both would create it twice. Nor does it
+// propose one they left uncreated.
 func (s *Strange) Reported(ctx context.Context, id string) {
 	t, err := s.Store.Get(id)
 	if err != nil || !t.ReportOnly || t.State != store.Done || len(t.Report) == 0 {
@@ -62,7 +63,8 @@ func (s *Strange) Reported(ctx context.Context, id string) {
 			said[i] = true
 			continue
 		}
-		if s.issueWaiting(t, found, false) != "" || s.issueOpen(t.Source, found) || s.learnedIssue(t.ID, found) {
+		left := s.decidedOn(t.Source, found, func(o defect) bool { return o.Left })
+		if left || s.issueWaiting(t, found, false) != "" || s.issueOpen(t.Source, found) || s.learnedIssue(t.ID, found) {
 			continue
 		}
 		items = append(items, it)
@@ -275,7 +277,7 @@ func (s *Strange) noteOfMade(ctx context.Context, it store.Item, made store.Issu
 
 // WaitAgain has the issues of an approved proposal that were not created wait again for CreateIssues: those numbered in
 // items, counting from 1, or, with none, all but those whose answer was lost, which may be there and only the user has
-// tried again.
+// tried again. One that had no team takes the one its repository has by now.
 func (s *Strange) WaitAgain(id string, items []int) (store.Proposal, error) {
 	p, err := s.Store.GetProposal(id)
 	if err != nil {
@@ -295,12 +297,37 @@ func (s *Strange) WaitAgain(id string, items []int) (store.Proposal, error) {
 			if it.Made == nil || it.Made.State != store.IssueFailed && !(named && it.Made.State == store.IssueUnsure) {
 				return false
 			}
+			if it.Made.Why == store.IssueNoTeam {
+				it.Team = s.repoAt(it.Source).LinearTeam()
+			}
 			it.Made, it.Outcome = &store.IssueMade{State: store.IssueWaits, Again: true, Maybe: it.Made.State == store.IssueUnsure}, ""
 			return true
 		}); err != nil {
 			return p, err
 		}
 	}
+	return p, nil
+}
+
+// LeaveIssues takes off what waits for the user a proposal they approved, and leaves uncreated the issues that are missing,
+// which count as turned down: they are not proposed again, and their notes go to the reviewer of the notes.
+func (s *Strange) LeaveIssues(ctx context.Context, id string) (store.Proposal, error) {
+	p, err := s.Store.GetProposal(id)
+	if err != nil {
+		return p, err
+	}
+	p, left, err := s.Store.LeaveIssues(p.ID)
+	if err != nil {
+		return p, err
+	}
+	// What the user decided of the others was settled as they did.
+	down := p
+	down.Items = slices.Clone(p.Items)
+	for i := range down.Items {
+		down.Items[i].Kept = !slices.Contains(left, i)
+	}
+	s.decidedIssues(down.Items, nil)
+	s.notesOfIssues(context.WithoutCancel(ctx), down, nil, nil)
 	return p, nil
 }
 

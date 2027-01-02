@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { inboxOf, ofProject, type Board, type BoardResolved, type Placed } from "~/data/board";
+import { inboxOf, ofProject, type Board, type BoardResolved, type BoardWait, type Placed } from "~/data/board";
 import { inboxHome, pullWork, workAddress, workOf } from "~/data/whole";
 import { t, tn } from "~/i18n";
 import { plain as unmarked } from "~/work/fold";
@@ -9,17 +9,27 @@ import { rowOf } from "./short";
 // What the user settled and kamar may still have as waiting, as a pull request until it is read again from GitHub. It is
 // out of the inbox at once, for as long as that takes: one that still waits after it is back.
 const forget = 60_000;
-let settled: ReadonlySet<string> = new Set();
+// Each goes with what it was waiting for.
+type Settled = ReadonlyMap<string, string>;
+let settled: Settled = new Map();
 const listeners = new Set<() => void>();
-const change = (to: ReadonlySet<string>) => {
+const change = (to: Settled) => {
   settled = to;
   listeners.forEach((l) => l());
 };
 
-export function settle(work: string) {
-  change(new Set([...settled, work]));
-  window.setTimeout(() => change(new Set([...settled].filter((w) => w !== work))), forget);
+// forOf is what a proposal waits for: to be decided, or what it is missing since it last failed. One that waits for
+// something else than what the user settled is back, and is seen at once. Anything else waits for the same.
+const forOf = (p?: Placed) =>
+  p?.column === "waiting" && p.card.kind === "proposal" ? [p.card.missing ? p.card.since : "", p.card.missing?.failed, p.card.missing?.unsure].join(" ") : "";
+
+export function settle(work: string, placed?: Placed) {
+  change(new Map([...settled, [work, forOf(placed)]]));
+  window.setTimeout(() => unsettle(work), forget);
 }
+
+// unsettle has what the user settled back, as when they undo it.
+export const unsettle = (work: string) => change(new Map([...settled].filter(([w]) => w !== work)));
 
 const useSettled = () =>
   useSyncExternalStore(
@@ -30,7 +40,7 @@ const useSettled = () =>
     () => settled,
   );
 
-const left = (board: Board, gone: ReadonlySet<string>) => inboxOf(board).filter((p) => !gone.has(workOf(p) ?? ""));
+const left = (board: Board, gone: Settled) => inboxOf(board).filter((p) => gone.get(workOf(p) ?? "") !== forOf(p));
 
 // useInbox is what is in the inbox, of any project: the same for its page, its number and what opens in it.
 export function useInbox(board: Board | undefined): Placed[] {
@@ -70,7 +80,7 @@ export function whereOf(p: Placed): string {
     case "secret":
       return t("frame.state.key");
     case "proposal":
-      return t("inbox.is.proposal");
+      return t(p.card.missing ? "inbox.is.missing" : "inbox.is.proposal");
     case "setup":
       return t("inbox.is.setup");
     case "decisions":
@@ -82,11 +92,14 @@ export function whereOf(p: Placed): string {
   }
 }
 
+const missingIn = ({ failed, unsure }: NonNullable<BoardWait["missing"]>) =>
+  [failed && tn("prop.n.failed", failed), unsure && tn("prop.n.unsure", unsure)].filter(Boolean).join(" · ");
+
 // moreOf is the line under the title of one in the inbox: what it is of, or what it needs.
 export function moreOf(p: Placed): string {
   if (p.column === "ended") return rowOf(p.card) || t("frame.state.failed");
   if (p.column !== "waiting") return "";
-  const { kind, pull, decisions, more } = p.card;
+  const { kind, pull, decisions, more, missing } = p.card;
   switch (kind) {
     case "question":
     case "secret":
@@ -94,6 +107,7 @@ export function moreOf(p: Placed): string {
     case "scheduled":
       return t("board.scheduled");
     case "proposal":
+      if (missing) return missingIn(missing);
       return more ? tn("board.proposalMore", more) : t("board.proposal");
     case "setup":
       return t(p.card.setup === "failed" ? "board.setupFailed" : "board.setup");

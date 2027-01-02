@@ -27,6 +27,8 @@ type proposalView struct {
 	Items        []store.Item `json:"items"`
 	Created      time.Time    `json:"created"`
 	Decided      *time.Time   `json:"decided,omitempty"`
+	// Missed is when an issue of an approved one was last not created, until none is missing: it waits for the user again.
+	Missed *time.Time `json:"missed,omitempty"`
 	// Report is the task whose report proposes its issues, or that learned what it has, and ReportOf what it was asked for.
 	Report   string `json:"report,omitempty"`
 	ReportOf string `json:"report_of,omitempty"`
@@ -59,6 +61,9 @@ func proposalOf(p store.Proposal) proposalView {
 	if !p.Decided.IsZero() {
 		v.Decided = &p.Decided
 	}
+	if !p.Missed.IsZero() {
+		v.Missed = &p.Missed
+	}
 	return v
 }
 
@@ -78,23 +83,21 @@ func (s *Server) config() config.Config {
 // proposals are the latest that wait for the user, or, with all, every one, those decided and those of the brain that
 // wait for the reviewer of the notes among them.
 func (s *Server) proposals(w http.ResponseWriter, r *http.Request) {
-	all := r.URL.Query().Get("all") != ""
-	limit := 100
-	if !all {
-		limit = 100000
+	const most = 100
+	var ps []store.Proposal
+	var err error
+	if r.URL.Query().Get("all") != "" {
+		ps, err = s.Store.Proposals("", false, most)
+	} else {
+		ps, err = strange.Waiting(s.Store, s.config())
 	}
-	ps, err := s.Store.Proposals("", !all, limit)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
 	out := []proposalView{}
-	for _, p := range ps {
-		if all {
-			out = append(out, proposalOf(p))
-		} else if s.waitsForUser(p) && len(out) < 100 {
-			out = append(out, proposalOf(s.forUser(p)))
-		}
+	for _, p := range ps[:min(len(ps), most)] {
+		out = append(out, proposalOf(p))
 	}
 	reply(w, http.StatusOK, out)
 }
@@ -147,6 +150,23 @@ func (s *Server) retryProposal(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Hub.Publish(Event{Type: "changed"})
 	reply(w, http.StatusOK, s.shown(p))
+}
+
+// leaveProposal takes a proposal off what waits for the user with its missing issues left uncreated, unless another device
+// has kamar create them now.
+func (s *Server) leaveProposal(w http.ResponseWriter, r *http.Request) {
+	p, err := s.Strange.LeaveIssues(r.Context(), r.PathValue("id"))
+	switch {
+	case errors.Is(err, store.ErrTrying):
+		reply(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "trying"})
+	case errors.Is(err, store.ErrDecided):
+		fail(w, http.StatusConflict, err)
+	case err != nil:
+		fail(w, http.StatusBadRequest, err)
+	default:
+		s.Hub.Publish(Event{Type: "changed"})
+		reply(w, http.StatusOK, s.shown(p))
+	}
 }
 
 func (s *Server) decide(w http.ResponseWriter, r *http.Request) {

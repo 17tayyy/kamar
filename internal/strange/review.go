@@ -187,6 +187,26 @@ func onMe(c []store.Item) bool {
 // its own those that only change the brain unless kamar.yaml has it off.
 func WaitsForUser(c config.Config, p store.Proposal) bool { return !c.ReviewsNotes() || !p.Brain() }
 
+// Waiting are the proposals that wait for the user, each with what is theirs: those they approved with an issue that was not
+// created, and then those to decide, the latest first.
+func Waiting(st *store.Store, c config.Config) ([]store.Proposal, error) {
+	missing, err := st.MissingIssues()
+	if err != nil {
+		return nil, err
+	}
+	out := slices.DeleteFunc(missing, func(p store.Proposal) bool { return !p.Back() })
+	pending, err := st.Proposals("", true, 100000)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range pending {
+		if WaitsForUser(c, p) {
+			out = append(out, ForUser(c, p))
+		}
+	}
+	return out, nil
+}
+
 // ForUser is a proposal that waits for the user with what is theirs to decide: without the notes on a task's that wait
 // for the reviewer of the notes, which go last, so that the rest keep their numbers.
 func ForUser(c config.Config, p store.Proposal) store.Proposal {

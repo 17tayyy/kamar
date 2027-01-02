@@ -85,6 +85,8 @@ export interface BoardResolved {
   pull?: string;
   proposal?: string;
   how: "merged" | "answered" | "changes" | "again" | "approved" | "dropped" | "left";
+  // missing is how many issues of a proposal were left uncreated.
+  missing?: number;
   at: string;
 }
 
@@ -126,6 +128,8 @@ export interface BoardWait extends BoardCard {
   proposal?: string;
   // more is how many things a proposal has beside the one its title says.
   more?: number;
+  // missing says the proposal was accepted and waits again: how many of its issues were not created, and how many may be there.
+  missing?: { failed?: number; unsure?: number };
   setup?: string;
 }
 

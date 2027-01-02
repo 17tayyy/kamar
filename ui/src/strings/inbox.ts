@@ -4,6 +4,7 @@ export const en = {
   "inbox.emptyText": "What needs you shows up here.",
   "inbox.resolved": "Settled today",
   "inbox.is.proposal": "Proposes",
+  "inbox.is.missing": "Not created",
   "inbox.is.setup": "Setup",
   "inbox.is.decisions": "Decisions",
   "inbox.pull.ready": "PR {n} · ready to merge",
@@ -18,6 +19,8 @@ export const en = {
   "inbox.how.approved": "Approved",
   "inbox.how.dropped": "Dropped",
   "inbox.how.left": "Taken off",
+  "inbox.how.missing": "{n} left uncreated",
+  "inbox.how.missing.one": "1 left uncreated",
 };
 
 export const es: Record<keyof typeof en, string> = {
@@ -25,6 +28,7 @@ export const es: Record<keyof typeof en, string> = {
   "inbox.emptyText": "Lo que te necesite saldrá aquí.",
   "inbox.resolved": "Resuelto hoy",
   "inbox.is.proposal": "Propone",
+  "inbox.is.missing": "Sin crear",
   "inbox.is.setup": "Configuración",
   "inbox.is.decisions": "Decisiones",
   "inbox.pull.ready": "PR {n} · listo para mergear",
@@ -39,4 +43,6 @@ export const es: Record<keyof typeof en, string> = {
   "inbox.how.approved": "Aprobado",
   "inbox.how.dropped": "Descartado",
   "inbox.how.left": "Quitado",
+  "inbox.how.missing": "{n} quedaron sin crear",
+  "inbox.how.missing.one": "1 quedó sin crear",
 };
