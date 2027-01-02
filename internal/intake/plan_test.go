@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -224,7 +225,9 @@ func TestAClearIssueStartsAsAPlannedTask(t *testing.T) {
 	if strings.Contains(asked, "plan-brain") {
 		t.Errorf("the planner was told of a brain it does not have:\n%s", asked)
 	}
-	if args := p.claude.get("plan-args-1"); strings.Contains(args, "WebFetch") || strings.Contains(args, "Edit") {
+	// The paths of its rules are left out: they name what the computer has beside it, as the folder of another test.
+	args := regexp.MustCompile(`Read\([^)]*\)`).ReplaceAllString(p.claude.get("plan-args-1"), "Read")
+	if !strings.Contains(args, "--tools\nRead,Bash\n") || strings.Contains(args, "WebFetch") || strings.Contains(args, "Edit") {
 		t.Errorf("the planner may do more than read:\n%s", args)
 	}
 	for _, want := range []string{"The pager skips the last page\n\n**Por qué**\nThe last page", "**Qué hacer**\n- Round the number",
