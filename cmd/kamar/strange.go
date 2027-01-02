@@ -212,7 +212,7 @@ func showProposals(out io.Writer, ps []store.Proposal) {
 		fmt.Fprintf(out, "%s %s:\n", p.State, p.Decided.Local().Format("Mon 2 Jan 15:04"))
 		outcomes(out, p)
 		if p.Back() {
-			fmt.Fprintln(out, "it waits for you with issues that were not created: try them again, or take it off the inbox, in kamar's app")
+			fmt.Fprintln(out, "it waits for you with issues that were not created: try them again, or leave them uncreated, in kamar's app")
 		}
 	}
 }

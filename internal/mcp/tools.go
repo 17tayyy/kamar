@@ -933,7 +933,7 @@ type missingLine struct {
 }
 
 // todoMissing says what is left to do with a proposal whose issues were not all created.
-const todoMissing = "already approved, nothing to decide: the user tries its missing issues again, or takes it off the inbox, in kamar's app"
+const todoMissing = "already approved, nothing to decide: the user tries its missing issues again, or leaves them uncreated, in kamar's app"
 
 func missingLines(p store.Proposal) []missingLine {
 	var out []missingLine
