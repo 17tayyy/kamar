@@ -149,7 +149,8 @@ func newProposalsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "proposals",
 		Short: "Show the proposals of kamar's that wait for you",
-		Long: `Show the proposals of kamar's that wait for you, and those you approved with an issue that was not created.
+		Long: `Show the proposals of kamar's that wait for you, and those you approved with an issue that was not
+created, or that may be there.
 
 On a computer connected to a kamar server with kamar worker connect, it shows that server's proposals; --local shows
 this computer's own kamar's instead.`,
@@ -212,7 +213,7 @@ func showProposals(out io.Writer, ps []store.Proposal) {
 		fmt.Fprintf(out, "%s %s:\n", p.State, p.Decided.Local().Format("Mon 2 Jan 15:04"))
 		outcomes(out, p)
 		if p.Back() {
-			fmt.Fprintln(out, "it waits for you with issues that were not created: try them again, or leave them uncreated, in kamar's app")
+			fmt.Fprintln(out, "it waits for you with issues that were not created, or that may be there: try them again, or leave them as they are, in kamar's app")
 		}
 	}
 }

@@ -24,7 +24,7 @@ let made: State[] | undefined;
 let missed: string | undefined;
 let settledAs: Board["resolved"];
 let sent: string[];
-let refuse: (() => Response) | undefined;
+let refuse: (() => Response | Promise<Response>) | undefined;
 let phone: boolean;
 let root: Root | undefined;
 let box: HTMLElement;
@@ -201,6 +201,31 @@ test("trying again takes it off the inbox and passes to the next, a notice says 
   expect(row()).toBeUndefined();
   await kamarSays(() => (made = ["created", "created", "unsure"]));
   expect([row()!.textContent!.includes("1 may be there"), number()]).toEqual([true, "2"]);
+});
+
+// How kamar does not take what the user does: it cannot now, or does not hear of it.
+const away = { "answers 503": () => Response.json({ error: "kamar is starting" }, { status: 503 }), "cannot be reached": () => Promise.reject(new TypeError("Failed to fetch")) };
+test.each(Object.entries(away).flatMap(([how, no]) => ["create", "retry", "retry-one"].map((deed) => ({ how, no, deed }))))(
+  "when kamar $how, what $deed took off the inbox is back at once, in its number too, and a notice says so",
+  async ({ no, deed }) => {
+    if (deed === "create") [made, missed] = [undefined, undefined];
+    await open("/?work=" + work + "&in=waiting");
+    refuse = no;
+    await press(`[data-deed="${deed}"]`);
+    expect(sent).toEqual([deed === "create" ? "/proposals/p1/decide" : "/proposals/p1/retry"]);
+    expect([!!row(), number(), !!$('[role="alert"]')]).toEqual([true, "2", true]);
+    await kamarSays();
+    expect([!!row(), number()]).toEqual([true, "2"]);
+  },
+);
+
+test("the panel of one whose issues may all be there does not say that they were not created", async () => {
+  const head = () => $('[data-panel="work"] header')!.textContent;
+  await open("/?work=" + work + "&in=waiting");
+  expect(head()).toContain("Not created");
+  await kamarSays(() => (made = ["created", "created", "unsure"]));
+  expect(head()).toContain("May be there");
+  expect(head()).not.toContain("Not created");
 });
 
 test("taking it off the inbox can be undone, from its panel and from its row, and kamar hears of it after", async () => {

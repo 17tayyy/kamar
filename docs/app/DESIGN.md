@@ -559,8 +559,10 @@ plan is `timer`.
   In "Review" what is next takes its place, and a notice says what came of the issues.
 - When an issue was not created, or kamar does not know, the accepted proposal waits again, as soon as that is known: in
   the inbox, its number and the summary of the day. Its row has the title of the first that is missing with the sign of what
-  did not work out, how many are, "1 not created · 1 may be there", and when it failed. While kamar creates them it is not
-  there. Trying again takes it off and passes to the next, as accepting it does, and a notice says how it went.
+  did not work out, how many are, "1 not created · 1 may be there", and when it failed. Its panel is headed "Not created",
+  or "May be there" when that is all it is missing. While kamar creates them it is not there. Trying again takes it off and
+  passes to the next, as accepting it does, and a notice says how it went. When kamar does not take either, the row and the
+  number are back at once.
 - "Take it off the inbox", in its panel and in the menu of its row, leaves those uncreated, as if they had been discarded,
   and can be undone for 5 s. If another device is trying them again, it stays and a notice says so.
 - One decided on another device, or replaced by that of a new round, says so, and leads to the new one.

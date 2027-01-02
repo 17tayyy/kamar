@@ -131,7 +131,8 @@ var tools = []tool{
 			"pull requests waiting for a merge with the first line of their brief's summary and without its why, and the " +
 			"review of each task in a line, its verdict and what it found when it did not approve. get_proposal gives a " +
 			"proposal whole, get_pull a pull request with its brief, and get_task a task. A proposal with approved is decided " +
-			"already and only waits because the issues in its missing were not created: never offer to approve it.",
+			"already and only waits because of the issues in its missing, which were not created or, when their state is " +
+			"unsure, may be there already: never offer to approve it.",
 		InputSchema: object(nil, map[string]any{"project": str(projArg), "followed": boolean(followedArg),
 			"whole": boolean("The proposals, briefs and reviews whole, as kamar's app reads them, instead of in short. " +
 				"With many proposals, whole may not fit the answer of a tool.")}),
@@ -917,8 +918,8 @@ type proposalLine struct {
 	Why          string     `json:"why"`
 	Created      *time.Time `json:"created"`
 	Items        []itemLine `json:"items"`
-	// Approved is when the user approved one that waits for them again, as the issues in Missing were not created, and Todo
-	// what is left to do: there is nothing in it to decide.
+	// Approved is when the user approved one that waits for them again, as the issues in Missing were not created or may be
+	// there, and Todo what is left to do: there is nothing in it to decide.
 	Approved *time.Time    `json:"approved,omitempty"`
 	Missing  []missingLine `json:"missing,omitempty"`
 	Todo     string        `json:"to_do,omitempty"`
@@ -933,7 +934,7 @@ type missingLine struct {
 }
 
 // todoMissing says what is left to do with a proposal whose issues were not all created.
-const todoMissing = "already approved, nothing to decide: the user tries its missing issues again, or leaves them uncreated, in kamar's app"
+const todoMissing = "already approved, nothing to decide: the user tries its missing issues again, or leaves them as they are, in kamar's app"
 
 func missingLines(p store.Proposal) []missingLine {
 	var out []missingLine

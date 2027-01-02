@@ -68,7 +68,7 @@ export function ProposalPanel({ p, full, reviewing, done, open }: Props) {
   // What waited gives way to the next as it is tried again; what did not, as something settled today, stays to say how it goes.
   const retry = (one?: number) => {
     const passes = reviewing && back;
-    void retryIssues(p, one, passes ? reopen : undefined);
+    void retryIssues(p, one, undone, passes ? reopen : undefined);
     if (passes) next();
   };
   const drop = (
@@ -93,7 +93,7 @@ export function ProposalPanel({ p, full, reviewing, done, open }: Props) {
           data-deed="create"
           disabled={!keep.length}
           onClick={() => {
-            void approve(p, keep, reviewing ? reopen : undefined);
+            void approve(p, keep, undone, reviewing ? reopen : undefined);
             next();
           }}
           type="button"

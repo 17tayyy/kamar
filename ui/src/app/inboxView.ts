@@ -28,7 +28,7 @@ export function settle(work: string, placed?: Placed) {
   window.setTimeout(() => unsettle(work), forget);
 }
 
-// unsettle has what the user settled back, as when they undo it.
+// unsettle has what the user settled back, as when they undo it or kamar does not take it.
 export const unsettle = (work: string) => change(new Map([...settled].filter(([w]) => w !== work)));
 
 const useSettled = () =>
@@ -80,7 +80,8 @@ export function whereOf(p: Placed): string {
     case "secret":
       return t("frame.state.key");
     case "proposal":
-      return t(p.card.missing ? "inbox.is.missing" : "inbox.is.proposal");
+      if (!p.card.missing) return t("inbox.is.proposal");
+      return p.card.missing.failed ? t("inbox.is.missing") : tn("inbox.is.unsure", p.card.missing.unsure || 0);
     case "setup":
       return t("inbox.is.setup");
     case "decisions":

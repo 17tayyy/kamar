@@ -136,8 +136,9 @@ function whenMade(p: ProposalView, done: (p: ProposalView) => void) {
 }
 
 // late says that a proposal was decided meanwhile, or that kamar did not answer, and reads how it stands: kamar goes on
-// with what it took.
-const late = (id: string) => (why: string) => {
+// with what it took. undone has it back where it waited.
+const late = (id: string, undone: () => void) => (why: string) => {
+  undone();
   again(proposalPath(id));
   toast(why, { kind: "error" });
 };
@@ -155,8 +156,9 @@ async function thenRead(id: string, took: Promise<boolean>) {
   return ok;
 }
 
-// approve has kamar do the items at keep, counting from 0. tell has a notice say what came of them.
-export const approve = (p: ProposalView, keep: number[], tell?: () => void) =>
+// approve has kamar do the items at keep, counting from 0. undone runs when kamar does not take it, and tell has a notice
+// say what came of them.
+export const approve = (p: ProposalView, keep: number[], undone: () => void, tell?: () => void) =>
   thenRead(
     p.id,
     act(
@@ -173,7 +175,7 @@ export const approve = (p: ProposalView, keep: number[], tell?: () => void) =>
           offBoard(p.id),
           oneLess,
         ),
-        failed: late(p.id),
+        failed: late(p.id, undone),
       },
     ),
   );
@@ -181,9 +183,9 @@ export const approve = (p: ProposalView, keep: number[], tell?: () => void) =>
 // offInbox takes an accepted proposal off what waits. One that was not there, as an old one, is not counted once less.
 const offInbox = (p: ProposalView) => (isBack(p) ? both(offBoard(p.id), oneLess) : offBoard(p.id));
 
-// retryIssues has kamar create again the issues it did not, or only the one at one, which it may have. tell has a notice say
-// what came of them.
-export const retryIssues = (p: ProposalView, one?: number, tell?: () => void) =>
+// retryIssues has kamar create again the issues it did not, or only the one at one, which it may have. undone and tell are
+// those of approve.
+export const retryIssues = (p: ProposalView, one: number | undefined, undone: () => void, tell?: () => void) =>
   thenRead(
     p.id,
     act(
@@ -199,7 +201,7 @@ export const retryIssues = (p: ProposalView, one?: number, tell?: () => void) =>
           })),
           offInbox(p),
         ),
-        failed: late(p.id),
+        failed: late(p.id, undone),
       },
     ),
   );

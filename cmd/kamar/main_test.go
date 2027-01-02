@@ -474,6 +474,10 @@ func TestProposalsShowsThoseWithAnIssueThatWasNotCreated(t *testing.T) {
 	if err != nil || !strings.Contains(out, "approved ") || !strings.Contains(out, "1. not created: no room") || !strings.Contains(out, "in kamar's app") || strings.Contains(out, "kamar approve") {
 		t.Errorf("proposals = %v\n%s", err, out)
 	}
+	is(store.IssueUnsure, "maybe created: the answer was lost")
+	if out, err := execute(t, "proposals"); err != nil || !strings.Contains(out, "1. maybe created: ") || !strings.Contains(out, "may be there") {
+		t.Errorf("proposals with one that may be there = %v\n%s", err, out)
+	}
 	is(store.IssueCreated, "created OPS-1")
 	if out, err := execute(t, "proposals"); err != nil || !strings.Contains(out, "no proposals wait for you") {
 		t.Errorf("proposals once it is created = %v\n%s", err, out)
