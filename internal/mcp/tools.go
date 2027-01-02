@@ -130,7 +130,9 @@ var tools = []tool{
 			"It is short, to fit the answer of a tool: the proposals waiting for the user by the names of their items, the " +
 			"pull requests waiting for a merge with the first line of their brief's summary and without its why, and the " +
 			"review of each task in a line, its verdict and what it found when it did not approve. get_proposal gives a " +
-			"proposal whole, get_pull a pull request with its brief, and get_task a task.",
+			"proposal whole, get_pull a pull request with its brief, and get_task a task. A proposal with approved is decided " +
+			"already and only waits because of the issues in its missing, which were not created or, when their state is " +
+			"unsure, may be there already: never offer to approve it.",
 		InputSchema: object(nil, map[string]any{"project": str(projArg), "followed": boolean(followedArg),
 			"whole": boolean("The proposals, briefs and reviews whole, as kamar's app reads them, instead of in short. " +
 				"With many proposals, whole may not fit the answer of a tool.")}),
@@ -916,6 +918,32 @@ type proposalLine struct {
 	Why          string     `json:"why"`
 	Created      *time.Time `json:"created"`
 	Items        []itemLine `json:"items"`
+	// Approved is when the user approved one that waits for them again, as the issues in Missing were not created or may be
+	// there, and Todo what is left to do: there is nothing in it to decide.
+	Approved *time.Time    `json:"approved,omitempty"`
+	Missing  []missingLine `json:"missing,omitempty"`
+	Todo     string        `json:"to_do,omitempty"`
+}
+
+// missingLine is an issue the user approved that was not created, with State failed, or that may be there, unsure.
+type missingLine struct {
+	N     int    `json:"n"`
+	Title string `json:"title"`
+	State string `json:"state"`
+	Why   string `json:"why,omitempty"`
+}
+
+// todoMissing says what is left to do with a proposal whose issues were not all created.
+const todoMissing = "already approved, nothing to decide: the user tries its missing issues again, or leaves them as they are, in kamar's app"
+
+func missingLines(p store.Proposal) []missingLine {
+	var out []missingLine
+	for i, it := range p.Items {
+		if it.Missing() {
+			out = append(out, missingLine{N: i + 1, Title: clip(firstLine(it.Title), 120), State: it.Made.State, Why: clip(firstLine(it.Outcome), 200)})
+		}
+	}
+	return out
 }
 
 // itemLine is an item of a proposal in short: a note by its name and description, without its text.
@@ -972,6 +1000,9 @@ func (s *Server) waiting(ctx context.Context) ([]proposalLine, error) {
 		for i, it := range p.Items {
 			l.Items = append(l.Items, shortItem(i, it))
 		}
+		if p.Back() {
+			l.Approved, l.Missing, l.Todo = at(p.Decided), missingLines(p), todoMissing
+		}
 		out = append(out, l)
 	}
 	return out, err
@@ -986,16 +1017,16 @@ func (s *Server) ProposalsWaiting(ctx context.Context, project string) ([]store.
 }
 
 // proposalsWaiting are the latest proposals that wait for the user: not those of the brain, which the reviewer of the
-// notes settles, unless kamar.yaml leaves them to the user.
+// notes settles, unless kamar.yaml leaves them to the user. Those they approved with issues that were not created go first.
 func (s *Server) proposalsWaiting(ctx context.Context) ([]store.Proposal, error) {
-	ps, err := s.Store.Proposals("", true, 100000)
+	ps, err := strange.Waiting(s.Store, s.Config.Get())
 	var out []store.Proposal
 	for _, p := range ps {
 		if len(out) == 50 {
 			break
 		}
-		if strange.WaitsForUser(s.Config.Get(), p) && s.proposalInScope(ctx, p) {
-			out = append(out, strange.ForUser(s.Config.Get(), p))
+		if s.proposalInScope(ctx, p) {
+			out = append(out, p)
 		}
 	}
 	return out, err
@@ -2686,6 +2717,8 @@ type proposalView struct {
 	Created      *time.Time   `json:"created"`
 	Decided      *time.Time   `json:"decided,omitempty"`
 	Items        []itemDetail `json:"items"`
+	// Todo is what is left to do with an approved one whose issues were not all created, which decide_proposal does not take.
+	Todo string `json:"to_do,omitempty"`
 }
 
 type itemDetail struct {
@@ -2712,6 +2745,9 @@ func (s *Server) viewProposal(p store.Proposal) proposalView {
 	for i, it := range p.Items {
 		it.Source = ""
 		v.Items = append(v.Items, itemDetail{N: i + 1, ForReviewer: strange.ForReviewer(s.Config.Get(), p, it), Item: it})
+	}
+	if p.Back() {
+		v.Todo = todoMissing
 	}
 	return v
 }
@@ -2746,6 +2782,9 @@ func decideProposal(ctx context.Context, s *Server, args json.RawMessage) (any, 
 	p, err := s.proposal(ctx, a.ID)
 	if err != nil {
 		return nil, err
+	}
+	if p.Back() {
+		return nil, fmt.Errorf("proposal %s is %s", p.ID, todoMissing)
 	}
 	var keep []int
 	switch a.Decision {

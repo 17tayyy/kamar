@@ -173,8 +173,36 @@ type boardWait struct {
 	Decisions *pullQuestions `json:"decisions,omitempty"`
 	Proposal  string         `json:"proposal,omitempty"`
 	// More is how many things a proposal has beside the one its title says.
-	More  int    `json:"more,omitempty"`
-	Setup string `json:"setup,omitempty"`
+	More int `json:"more,omitempty"`
+	// Missing says the user approved the proposal and some of its issues were not created: its title is that of the first,
+	// and Since when the last failed.
+	Missing *boardMissing `json:"missing,omitempty"`
+	Setup   string        `json:"setup,omitempty"`
+}
+
+// boardMissing is how many issues of a proposal were not created, and of how many kamar does not know.
+type boardMissing struct {
+	Failed int `json:"failed,omitempty"`
+	Unsure int `json:"unsure,omitempty"`
+	title  string
+}
+
+func missingOf(p store.Proposal) *boardMissing {
+	m := &boardMissing{}
+	for _, it := range p.Items {
+		if !it.Missing() {
+			continue
+		}
+		if m.Failed+m.Unsure == 0 {
+			m.title = it.Title
+		}
+		if it.Made.State == store.IssueFailed {
+			m.Failed++
+		} else {
+			m.Unsure++
+		}
+	}
+	return m
 }
 
 // boardOption is an option of a question, by the number answer_task takes.
@@ -796,6 +824,9 @@ func (b boardReads) wait(in inboxReads, w wait) boardWait {
 				c.Title, c.More = firstLine(it.says, 120), len(p.Items)-1
 			}
 			break
+		}
+		if p.missing != nil {
+			c.Title, c.More, c.Missing = firstLine(p.missing.title, 120), 0, p.missing
 		}
 	case waitDecisions:
 		pq := in.Decisions[w.at]

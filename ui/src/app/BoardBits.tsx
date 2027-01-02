@@ -70,6 +70,7 @@ export function standingOf(p: Placed): Standing {
       return p.card.state === "queued" ? { state: "queued", place: "running" } : { state: "running", place: "running", phase: p.card.phase || "setup" };
     case "waiting":
       if (p.card.kind === "pull") return { state: p.card.task ? "review" : "other", place: "waiting" };
+      if (p.card.missing?.failed) return { state: "failed", place: "waiting" };
       return { state: p.card.kind === "secret" ? "key" : "asks", place: "waiting" };
     case "ended":
       return { state: p.card.kind === "closed" ? "failed" : p.card.kind, place: "done" };

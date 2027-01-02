@@ -134,7 +134,7 @@ function Resolved({ of, isOpen }: { of: BoardResolved; isOpen: boolean }) {
     <>
       <ProjectMark name={of.project ?? ""} />
       <span className="min-w-0 flex-1 truncate">{unmarked(of.title)}</span>
-      <span className="shrink-0 text-app-sm">{t(`inbox.how.${of.how}`)}</span>
+      <span className="shrink-0 text-app-sm">{of.missing ? tn("inbox.how.missing", of.missing) : t(`inbox.how.${of.how}`)}</span>
       <span className="flex min-w-9 shrink-0 justify-end text-app-sm">
         <EndedAt when={of.at} />
       </span>

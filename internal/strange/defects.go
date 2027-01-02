@@ -21,7 +21,7 @@ import (
 
 // defect is a defect of a repository's code as its issue says it, with the path of the note that works around it, the
 // files it was found in and those that note cited before it went in. Issue is the one the user approved, "" for one that
-// waits or that they turned down.
+// waits or that they turned down, and Left says they left it uncreated after approving it.
 type defect struct {
 	Path  string   `json:"path,omitempty"`
 	Files []string `json:"files,omitempty"`
@@ -29,6 +29,7 @@ type defect struct {
 	Title string   `json:"title"`
 	Body  string   `json:"body,omitempty"`
 	Issue string   `json:"issue,omitempty"`
+	Left  bool     `json:"left,omitempty"`
 }
 
 const (
@@ -149,16 +150,23 @@ func (s *Strange) on(d defect, p string) defect {
 
 // issueWaiting is the proposal that waits for the user with the issue of a defect of the repository of a task, or "". One
 // that the task's own report proposes does not count, nor does one with no note when noted says the task has it: they
-// leave for the issue of what the task learned.
+// leave for the issue of what the task learned. One the user approved and was not created counts always.
 func (s *Strange) issueWaiting(t store.Task, d defect, noted bool) string {
 	ps, err := s.Store.Proposals("", true, 1000)
 	if err != nil {
 		return ""
 	}
-	for _, p := range ps {
+	missing, err := s.Store.MissingIssues()
+	if err != nil {
+		return ""
+	}
+	for _, p := range append(missing, ps...) {
 		if slices.ContainsFunc(p.Items, func(it store.Item) bool {
-			return it.Kind == store.ItemIssue && it.Source == t.Source && !(it.Reported && it.Target == t.ID) &&
-				!(noted && it.Note == "") && s.defectIn(it).same(d)
+			counts := !(it.Reported && it.Target == t.ID) && !(noted && it.Note == "")
+			if p.State == store.Approved {
+				counts = it.Missing() || it.InHand()
+			}
+			return it.Kind == store.ItemIssue && it.Source == t.Source && counts && s.defectIn(it).same(d)
 		}) {
 			return p.ID
 		}
@@ -198,6 +206,7 @@ func (s *Strange) decidedIssues(items []store.Item, created map[int]withNote) {
 			continue
 		}
 		d := s.defectIn(it)
+		d.Left = it.Made != nil && it.Made.State == store.IssueLeft
 		if d.Issue = n.issue; n.path != "" {
 			d.Path = n.path
 		}
@@ -211,9 +220,23 @@ func (s *Strange) decidedIssues(items []store.Item, created map[int]withNote) {
 	}
 }
 
-// decided says whether the user turned the issue of a defect down, or approved it and a note is still kept until it closes.
+// decided says whether the user turned the issue of a defect down, or approved it and a note is still kept until it closes,
+// or it is missing and has no note: one a task learned has no issue to go with then.
 func (s *Strange) decided(source string, d defect) bool {
-	return s.decidedOn(source, d, func(o defect) bool { return o.Issue == "" || s.keptUntil(o.Issue) })
+	return s.decidedOn(source, d, func(o defect) bool { return o.Issue == "" || s.keptUntil(o.Issue) }) || s.missingWithoutNote(source, d)
+}
+
+// missingWithoutNote says whether the user approved the issue of a defect, with no note, and it is still to be created.
+func (s *Strange) missingWithoutNote(source string, d defect) bool {
+	missing, err := s.Store.MissingIssues()
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(missing, func(p store.Proposal) bool {
+		return slices.ContainsFunc(p.Items, func(it store.Item) bool {
+			return it.Kind == store.ItemIssue && it.Source == source && it.Note == "" && (it.Missing() || it.InHand()) && s.defectIn(it).same(d)
+		})
+	})
 }
 
 // openWithoutNote is the issue the user approved for a defect that no note is kept until, or "". It is "" too when Linear

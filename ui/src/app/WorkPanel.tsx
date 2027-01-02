@@ -196,7 +196,7 @@ export function WorkPanel({
   const done = (taken = false) => {
     if (taken) {
       decided.current.add(place?.id ?? id);
-      if (page === "inbox") settle(place?.id ?? id);
+      if (page === "inbox") settle(place?.id ?? id, placed);
     }
     if (shown.current !== id) return;
     if (reviewing) pass();

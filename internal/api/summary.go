@@ -168,6 +168,9 @@ func (s *Server) readInbox(ctx context.Context, project string, now time.Time, t
 			}
 			read.Items = append(read.Items, item)
 		}
+		if p.Back() {
+			read.at, read.missing = p.Missed, missingOf(p)
+		}
 		in.Status.Proposals = append(in.Status.Proposals, read)
 	}
 	for _, p := range pulls {

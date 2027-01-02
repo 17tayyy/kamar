@@ -149,7 +149,8 @@ func newProposalsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "proposals",
 		Short: "Show the proposals of kamar's that wait for you",
-		Long: `Show the proposals of kamar's that wait for you.
+		Long: `Show the proposals of kamar's that wait for you, and those you approved with an issue that was not
+created, or that may be there.
 
 On a computer connected to a kamar server with kamar worker connect, it shows that server's proposals; --local shows
 this computer's own kamar's instead.`,
@@ -171,19 +172,17 @@ this computer's own kamar's instead.`,
 				return err
 			}
 			defer k.Close()
-			ps, err := k.store.Proposals("", !all, 100000)
+			var ps []store.Proposal
+			if all {
+				ps, err = k.store.Proposals("", false, 100000)
+			} else {
+				var cfg config.Config
+				if cfg, err = config.Load(); err == nil {
+					ps, err = strange.Waiting(k.store, cfg)
+				}
+			}
 			if err != nil {
 				return err
-			}
-			if !all {
-				cfg, err := config.Load()
-				if err != nil {
-					return err
-				}
-				ps = slices.DeleteFunc(ps, func(p store.Proposal) bool { return !strange.WaitsForUser(cfg, p) })
-				for i, p := range ps {
-					ps[i] = strange.ForUser(cfg, p)
-				}
 			}
 			ps = ps[:min(len(ps), limit)]
 			showProposals(cmd.OutOrStdout(), ps)
@@ -213,6 +212,9 @@ func showProposals(out io.Writer, ps []store.Proposal) {
 		}
 		fmt.Fprintf(out, "%s %s:\n", p.State, p.Decided.Local().Format("Mon 2 Jan 15:04"))
 		outcomes(out, p)
+		if p.Back() {
+			fmt.Fprintln(out, "it waits for you with issues that were not created, or that may be there: try them again, or leave them as they are, in kamar's app")
+		}
 	}
 }
 

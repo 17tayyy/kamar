@@ -138,8 +138,9 @@ approve it:
 - A defect of the repository's own code becomes an issue in its Linear team, with the note that works around
   it. Approve the issue and the note is written as the issue is created, also when it takes a second try, with
   the issue in its `sources` and a line that says what goes once it closes. Turn it down and the reviewer
-  judges the note as any other. When the note is not worth keeping but the defect holds, as when the docs say
-  it, the issue is proposed alone.
+  judges the note as any other. They do too when you had approved the issue before, with no note, and it is not
+  created yet. When the note is not worth keeping but the defect holds, as when the docs say it, the issue is
+  proposed alone.
 - With no Linear team, or with the issues in GitHub, the reviewer judges that note with the fix in its why. A
   limit of something outside the repository stays a note.
 

@@ -35,9 +35,11 @@ type repoRead struct {
 type proposalRead struct {
 	ID    string     `json:"id"`
 	Items []itemRead `json:"items"`
-	// why and at, and what each item says, are only for the board.
-	why string
-	at  time.Time
+	// why, at and missing, and what each item says, are only for the board. Missing are the issues of one the user approved
+	// that were not created.
+	why     string
+	at      time.Time
+	missing *boardMissing
 }
 
 type itemRead struct {

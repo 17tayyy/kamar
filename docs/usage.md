@@ -254,3 +254,8 @@ seconds, they add nothing.
 What kamar proposes on its own waits for you in the app, or with `kamar proposals`, `kamar approve` and
 `kamar reject`. What it proposes for the brain does not: [a reviewer settles
 it](brain.md#who-decides-what-it-keeps).
+
+When an issue you approved is not created, or its answer is lost, the proposal waits for you again, with
+which are missing and why, in the app, in `kamar proposals` and in what your agents read with `status`. It is
+tried again, or taken off the inbox with those left uncreated, in the app. Kamar does not propose again what
+you left uncreated.
