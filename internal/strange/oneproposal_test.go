@@ -302,6 +302,21 @@ func TestADefectBothReportedAndLearnedIsOneIssue(t *testing.T) {
 			t.Errorf("the issue the user approved is proposed again: %+v", ps)
 		}
 	})
+	t.Run("for a team its report names and Linear lacks", func(t *testing.T) {
+		s, _, _ := withDefects(t, "OPS")
+		created, _ := linearOf(t, "OPS")
+		reports(t, s, reportOf(sentIsQueued, sentReport))
+		p, err := s.Decide(ctx, onlyProposal(t, s, store.ItemIssue).ID, []int{1}, false)
+		if err == nil {
+			p, err = s.WaitAgain(p.ID, nil)
+		}
+		if err == nil {
+			p, err = s.CreateIssues(ctx, p)
+		}
+		if err != nil || p.Items[0].Team != "WEB" || p.Items[0].Made.Why != store.IssueNoSuchTeam || created() != "" {
+			t.Errorf("tried again, it is %+v, with %q created, %v", p.Items, created(), err)
+		}
+	})
 	t.Run("learned once its report waits", func(t *testing.T) {
 		s, _, _ := withDefects(t, "OPS")
 		task := reports(t, s, reportOf("", sentReport+","+rotateLogs))

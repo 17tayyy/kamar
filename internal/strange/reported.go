@@ -1,6 +1,7 @@
 package strange
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -52,8 +53,9 @@ func (s *Strange) Reported(ctx context.Context, id string) {
 		// A team the report names counts unless the user chose GitHub, or has no Linear.
 		if onGitHub != "" && (d.Team == "" || rp.Issues == config.IssuesGitHub || s.linearKey() == "") {
 			it.Repo, it.Public = onGitHub, public()
-		} else if it.Team = strings.ToUpper(d.Team); it.Team == "" {
-			it.Team = rp.LinearTeam()
+		} else {
+			it.Team = cmp.Or(strings.ToUpper(d.Team), rp.LinearTeam())
+			it.TeamNamed = !strings.EqualFold(it.Team, rp.LinearTeam())
 		}
 		found := s.defectIn(it)
 		if i := slices.IndexFunc(learned, func(l store.Item) bool { return it.Repo == "" && s.defectIn(l).same(found) }); i >= 0 {
@@ -277,7 +279,8 @@ func (s *Strange) noteOfMade(ctx context.Context, it store.Item, made store.Issu
 
 // WaitAgain has the issues of an approved proposal that were not created wait again for CreateIssues: those numbered in
 // items, counting from 1, or, with none, all but those whose answer was lost, which may be there and only the user has
-// tried again. One that had no team takes the one its repository has by now.
+// tried again. One with no team, or with one Linear does not have, takes the one Settings have by now for its
+// repository, unless its report named it: the user approved creating it in that one.
 func (s *Strange) WaitAgain(id string, items []int) (store.Proposal, error) {
 	p, err := s.Store.GetProposal(id)
 	if err != nil {
@@ -297,8 +300,8 @@ func (s *Strange) WaitAgain(id string, items []int) (store.Proposal, error) {
 			if it.Made == nil || it.Made.State != store.IssueFailed && !(named && it.Made.State == store.IssueUnsure) {
 				return false
 			}
-			if it.Made.Why == store.IssueNoTeam {
-				it.Team = s.repoAt(it.Source).LinearTeam()
+			if why := it.Made.Why; !it.TeamNamed && (why == store.IssueNoTeam || why == store.IssueNoSuchTeam) {
+				it.Team = cmp.Or(s.teamOf(it.Source), it.Team)
 			}
 			it.Made, it.Outcome = &store.IssueMade{State: store.IssueWaits, Again: true, Maybe: it.Made.State == store.IssueUnsure}, ""
 			return true

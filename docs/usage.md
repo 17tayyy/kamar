@@ -258,4 +258,5 @@ it](brain.md#who-decides-what-it-keeps).
 When an issue you approved is not created, or its answer is lost, the proposal waits for you again, with
 which are missing and why, in the app, in `kamar proposals` and in what your agents read with `status`. It is
 tried again, or taken off the inbox with those left uncreated, in the app. Kamar does not propose again what
-you left uncreated.
+you left uncreated. When Linear does not have the team Settings name for the repository, put it right there and
+try again: kamar takes the one they have by then. An issue whose report names its team goes only to that one.

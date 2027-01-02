@@ -146,6 +146,8 @@ type Item struct {
 	// Reported, on an issue, says the report of its task, Target, proposes it, and not what the task learned: the next
 	// report of that task takes its place.
 	Reported bool `json:"reported,omitempty"`
+	// TeamNamed, on an issue, says its Team is one its report names, other than the one Settings had for the repository.
+	TeamNamed bool `json:"team_named,omitempty"`
 	// Public says anyone will be able to read the issue where it is created, and Made how creating it goes, once approved.
 	Public bool       `json:"public,omitempty"`
 	Made   *IssueMade `json:"made,omitempty"`
