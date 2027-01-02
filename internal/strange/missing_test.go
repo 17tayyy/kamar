@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -76,5 +77,47 @@ func TestLeavingAnIssueThatWasNotCreatedCountsAsTurningItDown(t *testing.T) {
 	}
 	if _, err := s.LeaveIssues(context.Background(), p.ID); !errors.Is(err, store.ErrDecided) {
 		t.Errorf("leaving it twice: %v", err)
+	}
+}
+
+func TestTheNoteOfADefectWhoseIssueIsMissingWithNoNoteIsKept(t *testing.T) {
+	for _, c := range []struct{ name, learned string }{
+		{"its task's reviewer agrees", learnedReport(sentIsQueued, agreeSent)},
+		{"the reviewer of the notes reads it later", learnedReport(sentIsQueued, "")},
+		{"the reviewer of the notes finds the defect", learnedReport(sentPlain, "")},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, state, created := withDefects(t, "OPS")
+			s.Reported(context.Background(), doneReportOn(t, s, apiSource, `{"Issues":[{"title":"`+sentTitle+`","body":"log.go writes sent when it queues it."}]}`).ID)
+			key := s.LinearKey
+			s.LinearKey = nil
+			p, _ := pendingOne(t, s)
+			if got, err := s.Decide(context.Background(), p.ID, []int{1}, false); err != nil || !got.Items[0].Missing() {
+				t.Fatalf("approving it with no Linear = %+v, %v", got.Items, err)
+			}
+			s.LinearKey = key
+
+			task := ends(t, s, c.learned)
+			say(t, state, "review", map[string]any{"verdicts": []map[string]any{{"n": 1, "keep": false, "reason": memory.Defect, "why": "log.go does so",
+				"issue": map[string]string{"title": sentTitle, "body": "log.go writes sent when it queues it."}}}})
+			if _, err := s.ReviewWaiting(context.Background(), reviewBatch); err != nil {
+				t.Fatal(err)
+			}
+			n := learnedOf(t, s, task.ID)["sent-is-queued"]
+			if !inBrain(s, sentPath) || n.Outcome == store.NoteDropped || !strings.Contains(n.Why, "The fix: "+sentTitle) {
+				t.Errorf("the note is not kept with its fix: %+v", n)
+			}
+			if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 {
+				t.Errorf("the issue is proposed again: %+v", ps)
+			}
+
+			got, err := s.WaitAgain(p.ID, nil)
+			if err == nil {
+				got, err = s.CreateIssues(context.Background(), got)
+			}
+			if err != nil || got.Items[0].Made.State != store.IssueCreated || len(*created) != 1 || !inBrain(s, sentPath) {
+				t.Errorf("trying the issue again = %+v, %v, with %v created", got.Items, err, *created)
+			}
+		})
 	}
 }

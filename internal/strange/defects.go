@@ -220,9 +220,23 @@ func (s *Strange) decidedIssues(items []store.Item, created map[int]withNote) {
 	}
 }
 
-// decided says whether the user turned the issue of a defect down, or approved it and a note is still kept until it closes.
+// decided says whether the user turned the issue of a defect down, or approved it and a note is still kept until it closes,
+// or it is missing and has no note: one a task learned has no issue to go with then.
 func (s *Strange) decided(source string, d defect) bool {
-	return s.decidedOn(source, d, func(o defect) bool { return o.Issue == "" || s.keptUntil(o.Issue) })
+	return s.decidedOn(source, d, func(o defect) bool { return o.Issue == "" || s.keptUntil(o.Issue) }) || s.missingWithoutNote(source, d)
+}
+
+// missingWithoutNote says whether the user approved the issue of a defect, with no note, and it is still to be created.
+func (s *Strange) missingWithoutNote(source string, d defect) bool {
+	missing, err := s.Store.MissingIssues()
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(missing, func(p store.Proposal) bool {
+		return slices.ContainsFunc(p.Items, func(it store.Item) bool {
+			return it.Kind == store.ItemIssue && it.Source == source && it.Note == "" && (it.Missing() || it.InHand()) && s.defectIn(it).same(d)
+		})
+	})
 }
 
 // openWithoutNote is the issue the user approved for a defect that no note is kept until, or "". It is "" too when Linear
