@@ -56,12 +56,13 @@ func TestTheTextOfADayIsWrittenOnceItIsOver(t *testing.T) {
 	k := setupHistory(t)
 	asked := k.aDay()
 	// Until half an hour into the next day, GitHub may still tell of what merged at its end.
-	k.at(historyNow.Add(-12*time.Hour + 20*time.Minute))
+	k.at(historyNow.Add(-5*time.Hour + 29*time.Minute))
 	if k.due(); len(*asked) != 0 {
-		t.Fatalf("20 minutes after it was over it was written: %+v", *asked)
+		t.Fatalf("29 minutes after it was over it was written: %+v", *asked)
 	}
-	k.at(historyNow)
+	k.at(historyNow.Add(-5*time.Hour + 30*time.Minute))
 	k.due()
+	k.at(historyNow)
 	k.due()
 	k.due()
 	if len(*asked) != 1 {

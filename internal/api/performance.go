@@ -170,7 +170,7 @@ type performanceWork struct {
 
 type performanceAsk struct {
 	Project, Repo string
-	// Week is a day of the week asked for, as dateOf gives them; zero for that of today.
+	// Week is a day of the week asked for, as workdayOf gives them; zero for that of today.
 	Week time.Time
 }
 
@@ -221,7 +221,7 @@ func (s *Server) performanceOf(r *http.Request, a performanceAsk) (performanceVi
 	if err != nil {
 		return v, err
 	}
-	now := mondayOf(dateOf(h.now, h.loc))
+	now := mondayOf(workdayOf(h.now, h.loc))
 	week := now
 	if !a.Week.IsZero() && a.Week.Before(now) {
 		week = mondayOf(a.Week)
@@ -235,7 +235,7 @@ func (s *Server) performanceOf(r *http.Request, a performanceAsk) (performanceVi
 	for i := range weeks {
 		weeks[i] = last.AddDate(0, 0, -7*(performanceWeeks-i))
 	}
-	v.Week, v.Now, v.First = week.Format(time.DateOnly), now.Format(time.DateOnly), mondayOf(dateOf(first, h.loc)).Format(time.DateOnly)
+	v.Week, v.Now, v.First = week.Format(time.DateOnly), now.Format(time.DateOnly), mondayOf(workdayOf(first, h.loc)).Format(time.DateOnly)
 
 	// A repository only filters within its project: not after another is chosen, nor with none.
 	repos := map[string]bool{}
@@ -291,7 +291,7 @@ func (s *Server) performanceOf(r *http.Request, a performanceAsk) (performanceVi
 		return v, err
 	}
 	if a.Project == "" {
-		from, to := startOf(week, h.loc), startOf(week.AddDate(0, 0, 7), h.loc)
+		from, to := workdayStart(week, h.loc), workdayStart(week.AddDate(0, 0, 7), h.loc)
 		reads, err := s.Store.UsageReads(from)
 		if err != nil {
 			return v, err
@@ -324,9 +324,9 @@ func allOff(repos map[string]bool, repo string) bool {
 func (h *historyReads) measured(weeks []time.Time) ([]performanceWork, error) {
 	bounds := make([]time.Time, len(weeks)+1)
 	for i, monday := range weeks {
-		bounds[i] = startOf(monday, h.loc)
+		bounds[i] = workdayStart(monday, h.loc)
 	}
-	bounds[len(weeks)] = startOf(weeks[len(weeks)-1].AddDate(0, 0, 7), h.loc)
+	bounds[len(weeks)] = workdayStart(weeks[len(weeks)-1].AddDate(0, 0, 7), h.loc)
 	from, to := bounds[0], bounds[len(weeks)]
 	weekAt := func(at time.Time) int {
 		if at.Before(from) || !at.Before(to) {

@@ -40,6 +40,7 @@ import {
   type BoardWork,
   type Placed,
 } from "~/data/board";
+import { isToday } from "~/data/workday";
 import { locale, t, tn, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
 import type { Part } from "~/data/work";
@@ -531,10 +532,9 @@ function ago(when: string): string {
 // EndedAt is the hour of what ended today, and how long ago for the rest.
 export function EndedAt({ when }: { when?: string }) {
   if (!when) return null;
-  const d = new Date(when);
   return (
     <time className="shrink-0 tabular-nums" dateTime={when} title={at(when)}>
-      {d.toDateString() === new Date().toDateString() ? time.format(d) : ago(when)}
+      {isToday(when) ? time.format(new Date(when)) : ago(when)}
     </time>
   );
 }

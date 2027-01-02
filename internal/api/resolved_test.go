@@ -12,7 +12,9 @@ import (
 func TestTheBoardHasWhatTheUserSettledToday(t *testing.T) {
 	k := setupHistory(t)
 	st := k.s.Store
-	ago := func(hours int) time.Time { return historyNow.Add(-time.Duration(hours) * time.Hour) }
+	now := historyNow.Add(7 * time.Hour)
+	k.at(now)
+	ago := func(hours int) time.Time { return now.Add(-time.Duration(hours) * time.Hour) }
 	stamp := func(at time.Time) string { return at.UTC().Format(time.RFC3339) }
 
 	// Merged by a person, merged by kamar alone, and merged yesterday.

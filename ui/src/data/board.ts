@@ -1,6 +1,7 @@
 import type { Change } from "./live";
 import type { FrameData } from "./frame";
 import type { Part, PullQuestions, TaskLine, TaskState, WaitsTurn } from "./work";
+import { isToday } from "./workday";
 
 // The board of the new app, as GET /board answers it whole. internal/api/board.go says what each field is.
 export interface Board {
@@ -198,8 +199,6 @@ export const cardsOf = (board: Board, column: Column) => board[column].map((card
 // asks says whether what waits is a work halfway, which goes on once the user answers it or gives it its key.
 export const asks = (w: BoardWait) => !!w.task && (w.kind === "question" || w.kind === "secret");
 
-const dayOf = (when?: string) => (when ? new Date(when).toDateString() : "");
-
 // isReview says whether what waits is an open pull request for the user to review.
 export const isReview = (w: BoardWait) => w.kind === "pull" && !!w.pull && !goesIn(w);
 
@@ -217,10 +216,9 @@ export type Group = (typeof groups)[number];
 
 export function shownIn(board: Board, group: Group): Placed[] {
   if (group === "ended") {
-    const today = dayOf(new Date().toISOString());
     const going = new Set(board.waiting.filter(goesIn).map((w) => w.task));
     return cardsOf(board, "ended").filter(
-      (p) => p.column === "ended" && (p.card.kind !== "failed" || p.card.publishing || (dayOf(p.card.ended) === today && !going.has(p.card.task))),
+      (p) => p.column === "ended" && (p.card.kind !== "failed" || p.card.publishing || (!!p.card.ended && isToday(p.card.ended) && !going.has(p.card.task))),
     );
   }
   if (group === "review") {

@@ -1,4 +1,5 @@
 import type { TaskLine } from "~/data/work";
+import { isToday, workdaysAgo } from "~/data/workday";
 import { locale, t, type Key } from "~/i18n";
 import { commonArgs, reasonsOf } from "./reasons";
 
@@ -7,23 +8,29 @@ const day = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", 
 const time = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
 const full = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-// ago says how long ago or from now a time is, in words.
-export function ago(when?: string): string {
+// ago says how long ago or from now a time is, in words, and at its hour, with its day when it is not of today. Both go by
+// the day of work, and agoByDate and atByDate by the calendar, as the brain does.
+export const ago = (when?: string) => agoBy(when, (s) => (s < 0 ? -workdaysAgo(when!) : Math.round(s / 86400)));
+export const agoByDate = (when?: string) => agoBy(when, (s) => Math.round(s / 86400));
+export const at = (when?: string) => atBy(when, isToday);
+export const atByDate = (when?: string) => atBy(when, (d) => d.toDateString() === new Date().toDateString());
+
+function agoBy(when: string | undefined, daysOf: (seconds: number) => number): string {
   if (!when) return "";
   const s = (new Date(when).getTime() - Date.now()) / 1000;
   const a = Math.abs(s);
   if (a < 45) return relative.format(Math.round(s), "second");
   if (a < 2700) return relative.format(Math.round(s / 60), "minute");
-  if (a < 64800) return relative.format(Math.round(s / 3600), "hour");
-  if (a < 30 * 86400) return relative.format(Math.round(s / 86400), "day");
+  const days = a < 64800 ? 0 : daysOf(s);
+  if (!days) return relative.format(Math.round(s / 3600), "hour");
+  if (a < 30 * 86400) return relative.format(days, "day");
   return day.format(new Date(when));
 }
 
-export function at(when?: string): string {
+function atBy(when: string | undefined, today: (at: Date) => boolean): string {
   if (!when) return "";
   const d = new Date(when);
-  const today = new Date();
-  return d.toDateString() === today.toDateString() ? time.format(d) : full.format(d);
+  return (today(d) ? time : full).format(d);
 }
 
 export function shortRepo(repo: string): string {

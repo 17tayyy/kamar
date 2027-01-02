@@ -1,5 +1,6 @@
 import { useEffect, useReducer } from "react";
 import { locale, t } from "~/i18n";
+import { workdayOf, workdaysAgo } from "~/data/workday";
 import { historySeenKey, store, stored, useStoredOf } from "~/lib/stored";
 
 // What ended while the user was away: from when they left the history until they came back to it. Who comes back before
@@ -68,7 +69,7 @@ export function useSeen(at: boolean) {
 }
 
 const hour = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" });
-const weekday = new Intl.DateTimeFormat(locale, { weekday: "long" });
+const weekday = new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: "UTC" });
 
 // clockOf is an hour with what goes before it in a sentence.
 export const clockOf = (at: Date) => t(at.getHours() === 1 ? "history.clock.one" : "history.clock", { hour: hour.format(at) });
@@ -76,8 +77,8 @@ export const clockOf = (at: Date) => t(at.getHours() === 1 ? "history.clock.one"
 // awaySays is from when until when the user was away.
 export function awaySays({ since, came }: Away) {
   const [left, back] = [new Date(since), new Date(came)];
-  const days = Math.round((new Date(back).setHours(0, 0, 0, 0) - new Date(left).setHours(0, 0, 0, 0)) / day);
+  const days = workdaysAgo(left, back);
   if (days === 0) return t("history.away.today", { from: hour.format(left), to: hour.format(back) });
   if (days === 1) return t("history.away.yesterday", { clock: clockOf(left) });
-  return days < 7 ? t("history.away.day", { day: weekday.format(left) }) : t("history.away.week");
+  return days < 7 ? t("history.away.day", { day: weekday.format(new Date(workdayOf(left))) }) : t("history.away.week");
 }

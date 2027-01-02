@@ -4,7 +4,7 @@ import { again, useData } from "~/data/api";
 import { changeAsks, changeOf, type ChangeLines, type NoteChange } from "~/data/brainPage";
 import { t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
-import { at as whenIs } from "~/work/format";
+import { atByDate as whenIs } from "~/work/format";
 import { day } from "~/work/notes";
 import { focus, plainButton } from "./look";
 import { turnBack } from "./noteSaid";

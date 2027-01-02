@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -43,10 +44,14 @@ type historyTopic struct {
 	Rows []string `json:"rows"`
 }
 
-// dayTexts are what was written of the days from from until to.
-func (s *Server) dayTexts(from, to time.Time) (map[string]factory.DayText, error) {
-	kept, err := s.Store.DayTexts(from.Format(time.DateOnly), to.AddDate(0, 0, -1).Format(time.DateOnly))
-	out := map[string]factory.DayText{}
+// dayTexts are what was written of some days, by day.
+type dayTexts map[string]factory.DayText
+
+// dayTexts are what was written of the days from from until to, with the day to, which may name what ended in the night
+// before it.
+func (s *Server) dayTexts(from, to time.Time) (dayTexts, error) {
+	kept, err := s.Store.DayTexts(from.Format(time.DateOnly), to.Format(time.DateOnly))
+	out := dayTexts{}
 	for day, text := range kept {
 		var t factory.DayText
 		if json.Unmarshal(text, &t) == nil {
@@ -56,21 +61,60 @@ func (s *Server) dayTexts(from, to time.Time) (map[string]factory.DayText, error
 	return out, err
 }
 
-// say has the rows of a day go by the titles and the sentences an agent wrote of them.
-func (h *historyReads) say(rows []historyRow, t factory.DayText) {
-	of := map[string]factory.DaySaid{}
-	for _, w := range t.Works {
-		of[w.Key] = w
-	}
-	for i := range rows {
-		if w, ok := of[rows[i].Key]; ok {
-			rows[i].Short, rows[i].says = w.Title, w.Says
+// said is what was written of the first of keys that the text of a day names, for what ended at, and which day that text
+// is of. It is the day of work at is of or, for what ended in the night and was written of while days went from midnight
+// to midnight, its date.
+func (ts dayTexts) said(at time.Time, loc *time.Location, keys ...string) (factory.DaySaid, string) {
+	for _, date := range []time.Time{workdayOf(at, loc), dateOf(at, loc)} {
+		day := date.Format(time.DateOnly)
+		for _, w := range ts[day].Works {
+			if slices.Contains(keys, w.Key) {
+				return w, day
+			}
 		}
 	}
+	return factory.DaySaid{}, ""
 }
 
-// written has a day say what an agent wrote of it, of the project asked for, and whether the user can ask for it.
-func (h *historyReads) written(d *historyDay, t factory.DayText) {
+// say has the rows of a day go by the titles and the sentences an agent wrote of them, and gives the topics of the day,
+// with those that came with a row from the text of another.
+func (h *historyReads) say(day string, rows []historyRow, texts dayTexts) []factory.DayTopic {
+	topics, came := slices.Clone(texts[day].Topics), map[string]string{}
+	project := map[string]string{}
+	for i := range rows {
+		r := &rows[i]
+		project[r.Key] = r.Project
+		w, of := texts.said(r.At, h.loc, r.Key)
+		if of == "" {
+			continue
+		}
+		if r.Short, r.says = w.Title, w.Says; of != day {
+			came[r.Key] = of
+		}
+	}
+	for _, of := range slices.Compact(slices.Sorted(maps.Values(came))) {
+		for _, topic := range texts[of].Topics {
+			keys := slices.DeleteFunc(slices.Clone(topic.Works), func(key string) bool { return came[key] != of })
+			if len(keys) == 0 {
+				continue
+			}
+			// Two projects may have a topic of the same name.
+			i := slices.IndexFunc(topics, func(t factory.DayTopic) bool {
+				return t.Name == topic.Name && slices.ContainsFunc(t.Works, func(key string) bool { return project[key] == project[keys[0]] })
+			})
+			if i < 0 {
+				topics = append(topics, factory.DayTopic{Name: topic.Name, Works: keys})
+			} else {
+				topics[i].Works = slices.Concat(topics[i].Works, keys)
+			}
+		}
+	}
+	return topics
+}
+
+// written has a day say what an agent wrote of it, of the project asked for, with its topics, and whether the user can ask
+// for it.
+func (h *historyReads) written(d *historyDay, t factory.DayText, topics []factory.DayTopic) {
 	head, summary := t.Headline, t.Summary
 	if h.project != "" {
 		head, summary = "", ""
@@ -84,7 +128,7 @@ func (h *historyReads) written(d *historyDay, t factory.DayText) {
 	for _, r := range d.Rows {
 		here[r.Key] = true
 	}
-	for _, topic := range t.Topics {
+	for _, topic := range topics {
 		if rows := slices.DeleteFunc(slices.Clone(topic.Works), func(key string) bool { return !here[key] }); len(rows) > 0 {
 			text.Topics = append(text.Topics, historyTopic{Name: topic.Name, Rows: rows})
 		}
@@ -92,7 +136,7 @@ func (h *historyReads) written(d *historyDay, t factory.DayText) {
 	if text.Summary != "" || text.Error != "" || text.Writing || len(text.Topics) > 0 {
 		d.Text = text
 	}
-	d.Asks = h.DayWriter != nil && !text.Writing && t.Summary == "" && d.Works > 0 && d.Day < dateOf(h.now, h.loc).Format(time.DateOnly)
+	d.Asks = h.DayWriter != nil && !text.Writing && t.Summary == "" && d.Works > 0 && d.Day < workdayOf(h.now, h.loc).Format(time.DateOnly)
 }
 
 // dayInput is what an agent is told of a day for its text.
@@ -197,7 +241,7 @@ func (s *Server) writeDue(ctx context.Context) error {
 	if s.DayWriter == nil {
 		return nil
 	}
-	over := dateOf(s.now().Add(-daySettles), zoneOf(s.Config.Get()))
+	over := workdayOf(s.now().Add(-daySettles), zoneOf(s.Config.Get()))
 	texts, err := s.dayTexts(over.AddDate(0, 0, -dayBack), over)
 	if err != nil {
 		return err
@@ -239,7 +283,7 @@ func (s *Server) askDay(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		fail(w, http.StatusBadRequest, fmt.Errorf("%w: day is one such as 2026-01-31, not %q", errHistory, in.Day))
 		return
-	case !date.Before(dateOf(s.now(), zoneOf(s.Config.Get()))):
+	case !date.Before(workdayOf(s.now(), zoneOf(s.Config.Get()))):
 		fail(w, http.StatusConflict, errors.New("that day is not over yet"))
 		return
 	}
@@ -293,7 +337,9 @@ func (h *historyReads) reviewed(from, to time.Time) ([]historyRow, error) {
 		p := pulls[key]
 		row := historyRow{Key: fmt.Sprintf("review:%d", r.ID), Type: rowReview, At: r.Ended, Pull: key, URL: p.Pull.URL, Author: p.Pull.Author, Verdict: said.Verdict,
 			Findings: len(said.Findings), boardCard: boardCard{Title: p.Pull.Title, Repo: r.Repo, Project: project, Gist: h.texts.of(said.Summary, false).gist(true, nil)}}
-		out = slices.DeleteFunc(out, func(o historyRow) bool { return o.Pull == key && dateOf(o.At, h.loc).Equal(dateOf(row.At, h.loc)) })
+		out = slices.DeleteFunc(out, func(o historyRow) bool {
+			return o.Pull == key && workdayOf(o.At, h.loc).Equal(workdayOf(row.At, h.loc))
+		})
 		out = append(out, row)
 	}
 	return out, nil

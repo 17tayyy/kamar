@@ -36,7 +36,7 @@ func Guard(id string) string { return "/guards?open=" + id }
 // Proposal is something kamar proposes, for the user to decide it.
 func Proposal(id string) string { return "/?work=wait:proposal:" + id }
 
-// Yesterday is what ended the day before, which the summary of the morning tells of.
+// Yesterday is the last day of the history that is over, which the summary of the morning tells of.
 func Yesterday() string { return "/tasks?day=yesterday" }
 
 // NextRelease is what went in and is not out yet, of the project chosen in the app.

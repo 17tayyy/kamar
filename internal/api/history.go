@@ -193,8 +193,8 @@ type historyRow struct {
 type historyAsk struct {
 	Project, Filter, Repo string
 	Words                 []string
-	// Day is the one asked for alone, and Before the one whose days before are asked for, as dateOf gives them; zero when
-	// not.
+	// Day is the one asked for alone, and Before the one whose days before are asked for, as workdayOf gives them; zero
+	// when not.
 	Day, Before time.Time
 	Days        int
 	// ByRepo asks for what waits for a release by repository, in the place of its days.
@@ -341,6 +341,25 @@ func startOf(date time.Time, loc *time.Location) time.Time {
 	return at
 }
 
+// workdayHour is when a day of work starts where the user is. What ends before it is of the night of the day before.
+const workdayHour = 7
+
+// workdayOf is the day of work at is of in loc, as dateOf gives a date. The history, the board, the inbox and the weeks of
+// the performance page go by it; what goes by the calendar, such as the brain and the schedules, by dateOf.
+func workdayOf(at time.Time, loc *time.Location) time.Time {
+	date := dateOf(at, loc)
+	if at.Before(workdayStart(date, loc)) {
+		return date.AddDate(0, 0, -1)
+	}
+	return date
+}
+
+// workdayStart is when the day of work of a date starts in loc.
+func workdayStart(date time.Time, loc *time.Location) time.Time {
+	y, m, d := date.Date()
+	return time.Date(y, m, d, workdayHour, 0, 0, 0, loc)
+}
+
 func (s *Server) historyOf(ctx context.Context, a historyAsk) (historyView, error) {
 	shipping, err := s.Tools.Shipping(ctx)
 	if err != nil {
@@ -354,7 +373,7 @@ func (s *Server) historyOf(ctx context.Context, a historyAsk) (historyView, erro
 		return historyView{}, err
 	}
 	v := historyView{Days: []historyDay{}}
-	end := dateOf(h.now, h.loc).AddDate(0, 0, 1)
+	end := workdayOf(h.now, h.loc).AddDate(0, 0, 1)
 	var recent []historyDay
 	if a.Before.IsZero() {
 		if recent, err = h.days(end.AddDate(0, 0, -historyRecent), end); err != nil {
@@ -539,7 +558,7 @@ func (h *historyReads) again(short map[string]time.Time) (map[string]time.Time, 
 // are any. recent are those of the last two weeks, when they were read.
 func (h *historyReads) brought(a historyAsk, recent []historyDay, first, end time.Time) (out []historyDay, next string, err error) {
 	out = []historyDay{}
-	for ; startOf(end, h.loc).After(first); end = end.AddDate(0, 0, -historyRecent) {
+	for ; workdayStart(end, h.loc).After(first); end = end.AddDate(0, 0, -historyRecent) {
 		days := recent
 		if recent = nil; days == nil {
 			if days, err = h.days(end.AddDate(0, 0, -historyRecent), end); err != nil {
@@ -584,7 +603,7 @@ func (h *historyReads) first() (time.Time, error) {
 // days are the days from the date from until the date to, each of them, the latest first, with all their rows, those
 // cancelled too.
 func (h *historyReads) days(from, to time.Time) ([]historyDay, error) {
-	rows, err := h.rows(startOf(from, h.loc), startOf(to, h.loc))
+	rows, err := h.rows(workdayStart(from, h.loc), workdayStart(to, h.loc))
 	if err != nil {
 		return nil, err
 	}
@@ -600,16 +619,16 @@ func (h *historyReads) days(from, to time.Time) ([]historyDay, error) {
 		out = append(out, historyDay{historyHead: historyHead{Day: day}, Rows: []historyRow{}})
 	}
 	for _, r := range rows {
-		d := &out[at[dateOf(r.At, h.loc).Format(time.DateOnly)]]
+		d := &out[at[workdayOf(r.At, h.loc).Format(time.DateOnly)]]
 		d.Rows = append(d.Rows, r)
 	}
 	for i := range out {
 		d := &out[i]
-		h.say(d.Rows, texts[d.Day])
+		topics := h.say(d.Day, d.Rows, texts)
 		d.Rows = h.together(d.Day, withPages(d.Rows))
 		slices.SortStableFunc(d.Rows, latestRow)
 		d.add(d.Rows)
-		h.written(d, texts[d.Day])
+		h.written(d, texts[d.Day], topics)
 	}
 	return out, nil
 }
@@ -1258,9 +1277,9 @@ func (s *Server) historyCalendar(ctx context.Context, q url.Values) (historyCale
 	if err != nil {
 		return v, err
 	}
-	v.First = dateOf(first, h.loc).Format(time.DateOnly)
+	v.First = workdayOf(first, h.loc).Format(time.DateOnly)
 	end := to.AddDate(0, 0, 1)
-	if tomorrow := dateOf(h.now, h.loc).AddDate(0, 0, 1); end.After(tomorrow) {
+	if tomorrow := workdayOf(h.now, h.loc).AddDate(0, 0, 1); end.After(tomorrow) {
 		end = tomorrow
 	}
 	days, err := h.days(from, end)
@@ -1402,7 +1421,7 @@ func (h *historyReads) waiting(next []store.Pull) ([]historyRow, error) {
 				r.Task = of[p.Pull.URL]
 			}
 		}
-		r.Day = dateOf(r.At, h.loc).Format(time.DateOnly)
+		r.Day = workdayOf(r.At, h.loc).Format(time.DateOnly)
 		out = append(out, r)
 	}
 	return out, nil

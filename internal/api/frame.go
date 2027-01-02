@@ -22,6 +22,15 @@ type frameView struct {
 	Paused    bool            `json:"paused,omitempty"`
 	// Alerts are what kamar stopped trying, or cut, but for the guards, which their own page tells.
 	Alerts []store.Alert `json:"alerts,omitempty"`
+	// Workday is when the day turns, for the app to call today the same day as kamar.
+	Workday frameWorkday `json:"workday"`
+}
+
+// frameWorkday is the hour a day of work starts at, as workdayOf has it, and the time zone it is of, empty when kamar
+// cannot name it.
+type frameWorkday struct {
+	Starts int    `json:"starts"`
+	Zone   string `json:"zone,omitempty"`
 }
 
 type frameProject struct {
@@ -65,7 +74,7 @@ func (s *Server) frame(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) frameOf(ctx context.Context) (frameView, error) {
-	v := frameView{Projects: []frameProject{}, Computers: []frameComputer{}, Accounts: []frameAccount{}}
+	v := frameView{Projects: []frameProject{}, Computers: []frameComputer{}, Accounts: []frameAccount{}, Workday: frameWorkday{Starts: workdayHour, Zone: zoneName(s.zone())}}
 	running, err := s.Store.Running()
 	if err != nil {
 		return v, err

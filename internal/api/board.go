@@ -415,8 +415,8 @@ func (h *historyReads) worksBy(from, to time.Time) (map[string]int, error) {
 // days are when today and yesterday start where the user is.
 func (b boardReads) days() (today, yesterday time.Time) {
 	loc := zoneOf(b.cfg)
-	date := dateOf(b.now, loc)
-	return startOf(date, loc), startOf(date.AddDate(0, 0, -1), loc)
+	day := workdayOf(b.now, loc)
+	return workdayStart(day, loc), workdayStart(day.AddDate(0, 0, -1), loc)
 }
 
 // here says whether what is of the repository called name is on the board: all of it without a project.
@@ -1076,14 +1076,14 @@ func moments(t *time.Time) time.Time {
 	return *t
 }
 
-// boardMoves is what the board shows that changes with no change of the store's version: the day, how kamar.yaml has the
-// tasks of the backlog start and its repositories, which another process may write, what each running task does and its
-// lines, and which computers are on. Another one is another board.
+// boardMoves is what the board shows that changes with no change of the store's version: the day, which goes first, how
+// kamar.yaml has the tasks of the backlog start and its repositories, which another process may write, what each
+// running task does and its lines, and which computers are on. Another one is another board.
 func (s *Server) boardMoves(now time.Time) string {
 	var out strings.Builder
 	if s.Config != nil {
 		cfg := s.Config.Get()
-		fmt.Fprint(&out, now.In(zoneOf(cfg)).Format(time.DateOnly), cfg.Autostart)
+		fmt.Fprint(&out, workdayOf(now, zoneOf(cfg)).Format(time.DateOnly), cfg.Autostart)
 		for _, r := range cfg.Repos {
 			fmt.Fprintf(&out, " %q %q", r.Source, r.InProject())
 		}
@@ -1116,8 +1116,14 @@ func (s *Server) hearBoard(last string) string {
 	if !s.Hub.heard() {
 		return last
 	}
-	moved := s.boardMoves(s.now())
-	if moved != last {
+	now := s.now()
+	moved := s.boardMoves(now)
+	switch {
+	case moved == last:
+	case last != "" && s.Config != nil && !strings.HasPrefix(last, workdayOf(now, s.zone()).Format(time.DateOnly)):
+		// Another day is today, and every page that goes by days says so.
+		s.Hub.Publish(Event{Type: "changed"})
+	default:
 		s.Hub.Publish(Event{Type: "board"})
 	}
 	return moved

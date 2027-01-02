@@ -297,7 +297,7 @@ func (s *Server) prs(ctx context.Context, project string, f prFilter) (prsView, 
 	if v.Repos == nil {
 		v.Repos, v.Authors = []string{}, []string{}
 	}
-	v.Today = dateOf(b.now, zoneOf(b.cfg)).Format(time.DateOnly)
+	v.Today = workdayOf(b.now, zoneOf(b.cfg)).Format(time.DateOnly)
 	all, err := s.Store.EveryPull()
 	if err != nil {
 		return v, err
@@ -384,7 +384,7 @@ func overAt(p store.Pull) time.Time {
 // and whether there are others before.
 func (b *prReads) ended(pulls []store.Pull) (days []prDay, more bool, err error) {
 	loc := zoneOf(b.cfg)
-	dayOf := func(p store.Pull) time.Time { return dateOf(overAt(p), loc) }
+	dayOf := func(p store.Pull) time.Time { return workdayOf(overAt(p), loc) }
 	slices.SortFunc(pulls, func(x, y store.Pull) int {
 		if n := overAt(y).Compare(overAt(x)); n != 0 {
 			return n
@@ -433,12 +433,14 @@ func (b *prReads) ended(pulls []store.Pull) (days []prDay, more bool, err error)
 	for i, r := range rows {
 		day := dayOf(shown[i]).Format(time.DateOnly)
 		r.At = moment(overAt(shown[i]))
-		for _, w := range texts[day].Works {
+		keys := []string{"pull:" + r.Pull}
+		if r.Task != "" {
 			// The history has it by its task, when it is of one.
-			if w.Key == "pull:"+r.Pull || r.Task != "" && w.Key == "task:"+r.Task {
-				if r.Short = w.Title; w.Says != "" {
-					r.Summary = w.Says
-				}
+			keys = append(keys, "task:"+r.Task)
+		}
+		if w, of := texts.said(overAt(shown[i]), loc, keys...); of != "" {
+			if r.Short = w.Title; w.Says != "" {
+				r.Summary = w.Says
 			}
 		}
 		if len(days) == 0 || days[len(days)-1].Day != day {

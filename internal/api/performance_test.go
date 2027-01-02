@@ -163,11 +163,11 @@ func TestAWeekStartsOnMondayInTheZoneOfKamarAlsoAsTheClocksChange(t *testing.T) 
 		t.Fatal(err)
 	}
 	k.at(time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC))
-	// The clocks went back on Sunday 25 October: Monday began at 23:00 in UTC, an hour later than the one before.
-	k.endedWork("00000001", store.Failed, time.Date(2026, 10, 25, 22, 59, 0, 0, time.UTC), "", nil)
-	k.endedWork("00000002", store.Failed, time.Date(2026, 10, 25, 23, 0, 0, 0, time.UTC), "", nil)
-	k.endedWork("00000003", store.Failed, time.Date(2026, 10, 18, 22, 0, 0, 0, time.UTC), "", nil)
-	k.endedWork("00000004", store.Failed, time.Date(2026, 10, 18, 21, 59, 0, 0, time.UTC), "", nil)
+	// The clocks went back on Sunday 25 October: Monday began at 06:00 in UTC, an hour later than the one before.
+	k.endedWork("00000001", store.Failed, time.Date(2026, 10, 26, 5, 59, 0, 0, time.UTC), "", nil)
+	k.endedWork("00000002", store.Failed, time.Date(2026, 10, 26, 6, 0, 0, 0, time.UTC), "", nil)
+	k.endedWork("00000003", store.Failed, time.Date(2026, 10, 19, 5, 0, 0, 0, time.UTC), "", nil)
+	k.endedWork("00000004", store.Failed, time.Date(2026, 10, 19, 4, 59, 0, 0, time.UTC), "", nil)
 	v := k.performance("")
 	for day, n := range map[string]int{"2026-10-26": 1, "2026-10-19": 2, "2026-10-12": 1} {
 		if got := v.week(day).Untouched.Of; got != n {

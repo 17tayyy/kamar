@@ -2,6 +2,7 @@ import { Bot, Brain, ChevronDown, ChevronRight, FileText, Repeat, ShieldCheck, T
 import { Fragment, useContext, type ReactNode } from "react";
 import { closeMenu, contextMenu } from "~/components/work/ContextMenu";
 import { filterOf, idOf, nameOf, type HistoryRow } from "~/data/history";
+import { isToday } from "~/data/workday";
 import { locale, t, tn, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link, useAddress, useQuery } from "~/router";
@@ -52,8 +53,7 @@ export function eventOf(r: HistoryRow): { icon: LucideIcon; color: string; title
 
 // hourOf is the hour of something of today, with its day when it is of another.
 export function hourOf(at: string) {
-  const d = new Date(at);
-  return (d.toDateString() === new Date().toDateString() ? hour : dayAndHour).format(d);
+  return (isToday(at) ? hour : dayAndHour).format(new Date(at));
 }
 
 const authorOf = (r: HistoryRow) => (r.author || "").replace(/\[bot\]$/, "");

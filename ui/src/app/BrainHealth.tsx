@@ -10,7 +10,7 @@ import { t } from "~/i18n";
 import { projectKey, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
 import { link, useQuery } from "~/router";
-import { ago, at as clockAt } from "~/work/format";
+import { agoByDate as ago, atByDate as clockAt } from "~/work/format";
 import { applied, runSays, shelfSays } from "~/work/librarian";
 import { librarianWords } from "~/work/notices";
 import { findingText } from "~/work/notes";
