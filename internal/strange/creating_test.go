@@ -1,6 +1,7 @@
 package strange
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -174,6 +175,113 @@ func TestOnlyTheIssuesThatWereNotCreatedAreTriedAgain(t *testing.T) {
 	}
 	if all := strings.Join(created(), " "); all != "Fine Refused Lost" {
 		t.Errorf("created %q", all)
+	}
+}
+
+// linearOf is a Linear with the teams of those keys alone, and has says what it created, each with its team.
+func linearOf(t *testing.T, teams ...string) (has func() string, adds func(team string)) {
+	t.Helper()
+	var mu sync.Mutex
+	var created []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		var c struct {
+			Query     string
+			Variables struct {
+				Team  string
+				Input struct{ TeamID, Title string }
+			}
+		}
+		json.NewDecoder(r.Body).Decode(&c)
+		switch in := c.Variables.Input; {
+		case strings.Contains(c.Query, "createdAt: {gte"):
+			w.Write([]byte(`{"data":{"issues":{"nodes":[]}}}`))
+		case !strings.Contains(c.Query, "teams("):
+			created = append(created, in.TeamID+": "+in.Title)
+			w.Write([]byte(`{"data":{"issueCreate":{"success":true,"issue":` + issueNamed(len(created), in.Title) + `}}}`))
+		case slices.Contains(teams, c.Variables.Team):
+			w.Write([]byte(`{"data":{"teams":{"nodes":[{"id":"` + c.Variables.Team + `","labels":{"nodes":[]}}]},"issueLabels":{"nodes":[]}}}`))
+		default:
+			w.Write([]byte(`{"data":{"teams":{"nodes":[]},"issueLabels":{"nodes":[]}}}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv(linear.EndpointEnv, srv.URL)
+	return func() string {
+			mu.Lock()
+			defer mu.Unlock()
+			return strings.Join(created, ", ")
+		}, func(team string) {
+			mu.Lock()
+			defer mu.Unlock()
+			teams = append(teams, team)
+		}
+}
+
+func TestAnIssueTriedAgainGoesToTheTeamSettingsHaveByThen(t *testing.T) {
+	const title = "Expire the cache of the sessions"
+	for name, c := range map[string]struct {
+		// named is the team its report names, settings the one they have as it is approved and before each time it is tried
+		// again, and ends how the issue stands after each.
+		named    string
+		settings []string
+		ends     []string
+		created  string
+	}{
+		"one misspelled in Settings and put right": {"", []string{"OPSS", "OPS"}, []string{"no_such_team OPSS", "created OPS"}, "OPS: " + title},
+		"one Settings lacked, then misspelled and put right": {"", []string{"", "OPSS", "OPS"},
+			[]string{"no_team ", "no_such_team OPSS", "created OPS"}, "OPS: " + title},
+		"one Settings no longer have":             {"", []string{"OPSS", ""}, []string{"no_such_team OPSS", "no_such_team OPSS"}, ""},
+		"one its report misspells as Settings do": {"OPSS", []string{"OPSS", "OPS"}, []string{"no_such_team OPSS", "created OPS"}, "OPS: " + title},
+		// The user approved it for that team, so it is not created in another.
+		"one its report names": {"WEB", []string{"OPS", "OPS"}, []string{"no_such_team WEB", "no_such_team WEB"}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := setup(t)
+			s.LinearKey = func() (string, error) { return "lin_key", nil }
+			created, adds := linearOf(t, "OPS")
+			have := func(team string) {
+				s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: "/code/api", Linear: config.LinearRepo{Team: team}}}})
+			}
+			stands := func(p store.Proposal) string {
+				it := p.Items[0]
+				return cmp.Or(it.Made.Why, it.Made.State) + " " + it.Team
+			}
+			have(c.settings[0])
+			task := doneReport(t, s, `{"ReportOnly":true,"Written":"x","Issues":[{"title":"`+title+`","body":"x","team":"`+c.named+`"}]}`)
+			s.Reported(context.Background(), task.ID)
+			p, _ := pendingOne(t, s)
+			p, err := s.Decide(context.Background(), p.ID, []int{1}, false)
+			if err != nil || stands(p) != c.ends[0] {
+				t.Fatalf("approved, it stands as %q, %v", stands(p), err)
+			}
+			again := func() {
+				t.Helper()
+				if p, err = s.WaitAgain(p.ID, nil); err == nil {
+					p, err = s.CreateIssues(context.Background(), p)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			for i, team := range c.settings[1:] {
+				have(team)
+				if again(); stands(p) != c.ends[i+1] {
+					t.Errorf("tried again with %q in Settings, it stands as %q", team, stands(p))
+				}
+			}
+			if got := created(); got != c.created {
+				t.Errorf("created %q", got)
+			}
+			if c.named == "" || c.created != "" {
+				return
+			}
+			adds(c.named)
+			if again(); stands(p) != "created "+c.named || created() != c.named+": "+title {
+				t.Errorf("once Linear has the team, it stands as %q, and there is %q", stands(p), created())
+			}
+		})
 	}
 }
 

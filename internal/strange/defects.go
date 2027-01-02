@@ -185,7 +185,10 @@ func (s *Strange) leavesFor(n store.Item, t store.Task, it store.Item) bool {
 // inWordsOf is an issue of a defect a task learned of, with its note and its files, as said says it: with its title, its
 // text, its team and its labels.
 func inWordsOf(it, said store.Item) store.Item {
-	it.Title, it.Body, it.Team, it.Labels = said.Title, cmp.Or(said.Body, it.Body), cmp.Or(said.Team, it.Team), said.Labels
+	it.Title, it.Body, it.Labels = said.Title, cmp.Or(said.Body, it.Body), said.Labels
+	if said.Team != "" {
+		it.Team, it.TeamNamed = said.Team, said.TeamNamed
+	}
 	for _, f := range said.Files {
 		if !slices.Contains(it.Files, f) {
 			it.Files = append(slices.Clone(it.Files), f)
