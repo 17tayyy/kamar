@@ -319,13 +319,13 @@ func TestTheDaysOfTheHistoryChangeWhereTheUserIs(t *testing.T) {
 	if err := k.s.Config.Update(func(c *config.Config) error { c.Strange.Zone = "Asia/Tokyo"; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	// Midnight in Tokyo is 15:00 in UTC.
-	midnight := time.Date(2026, 12, 22, 15, 0, 0, 0, time.UTC)
-	k.ended("00000001", store.Done, midnight, nil)
-	k.ended("00000002", store.Done, midnight.Add(-time.Second), nil)
-	k.closed("acme/web", 3, "", "ann", "main", midnight)
-	k.closed("acme/web", 4, "", "ann", "main", midnight.Add(-time.Nanosecond))
-	k.at(midnight.Add(time.Hour))
+	// Seven in the morning in Tokyo is 22:00 in UTC.
+	seven := time.Date(2026, 12, 22, 22, 0, 0, 0, time.UTC)
+	k.ended("00000001", store.Done, seven, nil)
+	k.ended("00000002", store.Done, seven.Add(-time.Second), nil)
+	k.closed("acme/web", 3, "", "ann", "main", seven)
+	k.closed("acme/web", 4, "", "ann", "main", seven.Add(-time.Nanosecond))
+	k.at(seven.Add(time.Hour))
 	v := k.history("")
 	if len(v.Days) != 2 || v.Days[0].Day != "2026-12-23" || v.Days[1].Day != "2026-12-22" {
 		t.Fatalf("the days are %+v", v.Days)
@@ -339,27 +339,28 @@ func TestTheDaysOfTheHistoryChangeWhereTheUserIs(t *testing.T) {
 	if n := k.board("").EndedYesterday; n != 2 {
 		t.Errorf("the board says %d ended yesterday, not 2", n)
 	}
-	k.at(midnight.Add(-time.Hour))
+	k.at(seven.Add(-time.Hour))
 	if v := k.history(""); v.Days[0].Day != "2026-12-22" || v.Recent[historyRecent-1].Day != "2026-12-22" {
-		t.Errorf("before midnight today is %s", v.Days[0].Day)
+		t.Errorf("before seven today is %s", v.Days[0].Day)
 	}
 }
 
-// The clocks of Chile go forward at midnight: 2026-09-06 starts there at one, 04:00 in UTC.
+// The clocks of Chile go forward at midnight on 2026-09-06, which has none: the day that started at seven the morning
+// before, 11:00 in UTC, has 23 hours.
 func TestADayWithNoMidnightIsADayLikeAnyOther(t *testing.T) {
 	k := setupHistory(t)
 	if err := k.s.Config.Update(func(c *config.Config) error { c.Strange.Zone = "America/Santiago"; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	starts := time.Date(2026, 9, 6, 4, 0, 0, 0, time.UTC)
+	starts := time.Date(2026, 9, 5, 11, 0, 0, 0, time.UTC)
 	k.ended("00000001", store.Done, starts.Add(-time.Second), nil)
 	k.ended("00000002", store.Done, starts, nil)
 	k.ended("00000003", store.Failed, starts.Add(22*time.Hour), nil)
 	k.ended("00000004", store.Done, starts.Add(23*time.Hour), nil)
 	k.ended("00000005", store.Done, starts.Add(48*time.Hour), nil)
-	days := map[string]string{"2026-09-05": "task:00000001=done", "2026-09-06": "task:00000003=failed task:00000002=done", "2026-09-07": "task:00000004=done", "2026-09-08": "task:00000005=done"}
+	days := map[string]string{"2026-09-04": "task:00000001=done", "2026-09-05": "task:00000003=failed task:00000002=done", "2026-09-06": "task:00000004=done", "2026-09-07": "task:00000005=done"}
 	// The day itself, the one after, and with the day the clocks change as the last of two weeks.
-	for now, last := range map[time.Time]string{starts.Add(22 * time.Hour): "2026-09-06", starts.Add(24 * time.Hour): "2026-09-07", starts.Add(50 * time.Hour): "2026-09-08", starts.AddDate(0, 0, 13).Add(time.Hour): "2026-09-19"} {
+	for now, last := range map[time.Time]string{starts.Add(22 * time.Hour): "2026-09-05", starts.Add(24 * time.Hour): "2026-09-06", starts.Add(50 * time.Hour): "2026-09-07", starts.AddDate(0, 0, 13).Add(time.Hour): "2026-09-18"} {
 		k.at(now)
 		v := k.history("?days=31")
 		if len(v.Recent) != historyRecent || v.Recent[historyRecent-1].Day != last {
@@ -385,11 +386,11 @@ func TestADayWithNoMidnightIsADayLikeAnyOther(t *testing.T) {
 			t.Errorf("%s is %+v, not %s", day, v.Days, want)
 		}
 	}
-	if got, want := keysOf(k.history("?before=2026-09-07").Days), days["2026-09-06"]+" "+days["2026-09-05"]; got != want {
-		t.Errorf("before the 7th there is %s, not %s", got, want)
-	}
-	if got, want := keysOf(k.history("?before=2026-09-06").Days), days["2026-09-05"]; got != want {
+	if got, want := keysOf(k.history("?before=2026-09-06").Days), days["2026-09-05"]+" "+days["2026-09-04"]; got != want {
 		t.Errorf("before the 6th there is %s, not %s", got, want)
+	}
+	if got, want := keysOf(k.history("?before=2026-09-05").Days), days["2026-09-04"]; got != want {
+		t.Errorf("before the 5th there is %s, not %s", got, want)
 	}
 }
 
@@ -741,8 +742,8 @@ func TestAMergeIntoAnotherBranchIsNotInProductionBeforeTheFirstTask(t *testing.T
 	if err := k.s.Config.Update(func(c *config.Config) error { c.Repos = append(c.Repos, config.Repo{Source: dir}); return nil }); err != nil {
 		t.Fatal(err)
 	}
-	k.closed("acme/local", 1, "", "ann", "trunk", historyNow.Add(-5*time.Hour))
-	k.closed("acme/local", 2, "", "ann", "feature", historyNow.Add(-6*time.Hour))
+	k.closed("acme/local", 1, "", "ann", "trunk", historyNow.Add(-4*time.Hour-30*time.Minute))
+	k.closed("acme/local", 2, "", "ann", "feature", historyNow.Add(-5*time.Hour))
 	k.release("acme/local", "v1", historyNow.Add(-4*time.Hour), 1)
 	k.closed("acme/local", 3, "", "ann", "feature", historyNow.Add(-3*time.Hour))
 	k.closed("acme/local", 4, "", "ann", "trunk", historyNow.Add(-2*time.Hour))
@@ -834,12 +835,12 @@ func TestWhatWaitsForAReleaseSaysItsDayWhereTheUserIs(t *testing.T) {
 	if err := k.s.Config.Update(func(c *config.Config) error { c.Strange.Zone = "Asia/Tokyo"; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	// Midnight in Tokyo is 15:00 in UTC.
-	midnight := time.Date(2026, 12, 22, 15, 0, 0, 0, time.UTC)
-	k.at(midnight.Add(time.Hour))
-	k.release("acme/api", "v1", midnight.AddDate(0, 0, -9))
-	k.closed("acme/api", 3, "", "ann", "main", midnight.Add(-time.Second))
-	k.closed("acme/api", 4, "", "ann", "main", midnight)
+	// Seven in the morning in Tokyo is 22:00 in UTC.
+	seven := time.Date(2026, 12, 22, 22, 0, 0, 0, time.UTC)
+	k.at(seven.Add(time.Hour))
+	k.release("acme/api", "v1", seven.AddDate(0, 0, -9))
+	k.closed("acme/api", 3, "", "ann", "main", seven.Add(-time.Second))
+	k.closed("acme/api", 4, "", "ann", "main", seven)
 	days := map[string]string{}
 	for _, r := range k.history("?filter=to_release&by=repo").Releases[0].Rows {
 		days[r.Pull] = r.Day

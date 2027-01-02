@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -79,6 +80,17 @@ func zoneOf(c config.Config) *time.Location {
 		}
 	}
 	return time.Local
+}
+
+// zoneName is the name of a time zone, such as Europe/Madrid, which Go does not say of the one of the computer; empty when
+// the computer does not either.
+func zoneName(loc *time.Location) string {
+	if name := loc.String(); name != "Local" {
+		return name
+	}
+	file, _ := filepath.EvalSymlinks("/etc/localtime")
+	_, name, _ := strings.Cut(file, "/zoneinfo/")
+	return name
 }
 
 // weeklyDue says whether the weekly notice of the next releases came due since kamar last looked, by the same

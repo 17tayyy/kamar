@@ -566,6 +566,22 @@ plan is `timer`.
 It is a diary: the days at the left, and beside them one of them whole, what ended while the user was away, all the pull
 requests, or what they look for.
 
+### When a day starts
+
+- A day goes from seven in the morning to seven of the next one, in the time zone of the settings: a night of work is of
+  the day it began in, and what ended at 3:20 on Thursday is of Wednesday. In it things go as they came, those of the
+  morning first and those of the night the last. The hour is the same for everybody, with no setting.
+- It is the day of the history, its calendar, its texts and all its pull requests, of "Finished today" and "finished
+  yesterday" on the board, which empties at seven, and of "Settled today" in the inbox. A week of the performance goes
+  from Monday at seven to Monday at seven. So a work is of the same day on every page.
+- Automatic, the brain, the hour of the daily summary and what kamar does at most in a day go by the calendar, from
+  midnight: they tell of hours, and not of what the user did.
+- kamar has the rule in one place, `workdayOf` and `workdayStart` in `internal/api/history.go`. The app calls today and
+  yesterday the same days with `ui/src/data/workday.ts`, by the hour and the zone that come with the frame, wherever its
+  browser is. What goes by the calendar uses `dateOf` and `startOf`, beside them.
+- What an agent wrote while days went from midnight to midnight stays as it is. A work of the night it names goes to the
+  day before with its title, its sentence and its topic, and no agent is asked again.
+
 ### The days
 
 - The list is `w-76`, over a line of `app-line`, by weeks and then by months: this one, the last one and the name of
@@ -593,11 +609,11 @@ requests, or what they look for.
   and the arrows at its top go to the days with something before and after it.
 - From top to bottom: its date, in 20 px; what it was about, in some sentences; its figures, between two lines of
   `app-line`; what its reports say, in cards; up to five captures of what was made; and all that ended, in groups.
-- What it was about is written by an agent once the day is over, in the language of the agents, with its topics and a
-  title and a sentence for each work. It is told as it is written, and if it cannot be, why. A day with none says in a
-  sentence how many pull requests went in and what did not work out, and "Write the summary" has it written, since it
-  uses the plan. Today has none until it is over, and none is written by itself while kamar is paused. The full title of
-  a work is under the pointer.
+- What it was about is written by an agent at half past seven, once the day is over, in the language of the agents, with
+  its topics and a title and a sentence for each work. It is told as it is written, and if it cannot be, why. A day with
+  none says in a sentence how many pull requests went in and what did not work out, and "Write the summary" has it
+  written, since it uses the plan. Today has none until it is over, and none is written by itself while kamar is paused.
+  The full title of a work is under the pointer.
 - The figures are of what there is: the pull requests, with how many went in alone, what did not work out, the reviews,
   the reports, the versions, the time of the agents, the lines and what it cost. If the cost of some is not known it
   says of how many, and never 0. That of each work is under the pointer, on what it took. A cost is in US$ and says that
@@ -626,7 +642,7 @@ requests, or what they look for.
 
 ### While the user was away
 
-- It is what ended from when they left the history until they came back to it, "today, from 4:20 to 9:15", in any day.
+- It is what ended from when they left the history until they came back to it, "today, from 9:20 to 14:15", in any day.
   Who comes back within three hours had not left, and still has it as it was. Away for more than a week, it is what
   ended in a week. The first time, or on another device, there is none. Who opens one thing from a notification has not
   been at the history until they leave it, nor who only looks at the list of all the pull requests.

@@ -208,7 +208,9 @@ as soon as a pull request with a high risk comes into main; each of those once u
 ## The history
 
 The history is a diary: each day says what it was about, which projects it was of and how many pull requests,
-reports, reviews and failures it had. Open one to see all that ended in it, by topic. When you come back after
+reports, reviews and failures it had. A day goes from seven in the morning to seven of the next one, in your time zone,
+so that a night of work is of the day it began in; the board, the inbox and the weeks of the performance go by the same
+days. Open one to see all that ended in it, by topic. When you come back after
 some hours, "While you were away" says what ended meanwhile, with what waits for you first. An agent writes the
 summary of yesterday, which is one run of Claude a day on your plan, once the plan lets agents start and kamar is not
 paused. That of any other day is written when you ask for it.

@@ -703,8 +703,8 @@ func TestTheBoardShowsWhatEndedTodayWhereTheUserIs(t *testing.T) {
 	if err := k.s.Config.Update(func(c *config.Config) error { c.Strange.Zone = "Asia/Tokyo"; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	// It is the 23rd, 01:30, in Tokyo, and still the 22nd in UTC.
-	now := time.Date(2026, 12, 22, 16, 30, 0, 0, time.UTC)
+	// It is the 23rd, 08:30, in Tokyo, and still the 22nd in UTC.
+	now := time.Date(2026, 12, 22, 23, 30, 0, 0, time.UTC)
 	k.s.Now = func() time.Time { return now }
 	merged := func(number int, task string, at time.Time) {
 		if err := k.s.Store.SavePull(store.Pull{Repo: "acme/api", TaskID: task, Pull: github.Pull{Number: number, Title: fmt.Sprintf("Pull %d", number), State: "closed",
