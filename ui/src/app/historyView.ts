@@ -23,6 +23,7 @@ import {
 import type { Loaded } from "~/data/live";
 import { aliasOf as aliasOfPull, idOf as idOfPull, prsAddress, type PrRow, type Prs } from "~/data/prs";
 import { workOf } from "~/data/whole";
+import { workdayOf } from "~/data/workday";
 import { locale, t } from "~/i18n";
 import { navigate, query } from "~/router";
 import { plain as unmarked } from "~/work/fold";
@@ -96,15 +97,13 @@ export const dayName = (day: string, today: string) => nearName(day, today) || d
 // dayWords are a day as a list has it: how it is called, and its date.
 export const dayWords = (day: string, today: string): [string, string] => [nearName(day, today) || capital(weekday.format(dateOf(day))), dayMonth.format(dateOf(day))];
 
-const ownDate = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long" });
-
 // againSays is when what did not work out did, asked for again.
 export function againSays(r: HistoryRow, clock: string) {
-  const [was, at] = [new Date(r.at), new Date(r.again!)];
-  return was.toDateString() === at.toDateString() ? t("history.again.at", { clock }) : t("history.again.on", { day: ownDate.format(at) });
+  const day = workdayOf(r.again!);
+  return workdayOf(r.at) === day ? t("history.again.at", { clock }) : t("history.again.on", { day: dayMonth.format(dateOf(day)) });
 }
 
-export const todayOf = (data: History | undefined) => data?.recent?.at(-1)?.day ?? new Date().toISOString().slice(0, 10);
+export const todayOf = (data: History | undefined) => data?.recent?.at(-1)?.day ?? workdayOf(Date.now());
 
 // dayIn is the day an address chooses, if any: the board says yesterday, which the history knows the day of.
 export function dayIn(data: History | undefined, address: string) {

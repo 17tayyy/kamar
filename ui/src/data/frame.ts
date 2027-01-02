@@ -23,6 +23,8 @@ export interface FrameData {
   // paused is the queue, and alerts what else kamar stopped or cut, but for the guards.
   paused?: boolean;
   alerts?: Alert[];
+  // workday is the hour a day starts at for kamar, and the time zone it is of, missing when kamar cannot name it.
+  workday?: { starts: number; zone?: string };
 }
 
 export interface FrameComputer {

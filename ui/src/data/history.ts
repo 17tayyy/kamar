@@ -1,6 +1,7 @@
 import type { ShelfKept, TaskState } from "./work";
 import type { BoardCard } from "./board";
 import { pullWork } from "./whole";
+import { workdayOf } from "./workday";
 
 // The history as GET /history answers it. internal/api/history.go says what each field is.
 export interface History {
@@ -140,7 +141,14 @@ export function filterOf(address: string): Filter {
   return { ...((filters.includes(name) || all.get("filter") === "all") && { filter: name }), ...(q && { q }), ...(repo && { repo }) };
 }
 
-export const dayOf = (address: string) => queryOf(address).get("day") || "";
+// dayOf is the day an address chooses. The page of the brain links to what it did in a night with the date, and the history
+// has it in its day: its key says when it was.
+export function dayOf(address: string) {
+  const all = queryOf(address);
+  const day = all.get("day") || "";
+  const at = Date.parse(/^brain:(.+)$/.exec(all.get("work") || "")?.[1] ?? "");
+  return day && !all.has("on") && !Number.isNaN(at) ? workdayOf(at) : day;
+}
 export const openDayOf = (address: string) => queryOf(address).get("on") || "";
 
 interface More {

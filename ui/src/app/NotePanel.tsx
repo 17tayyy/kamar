@@ -25,7 +25,7 @@ import { locale, t, tn } from "~/i18n";
 import { useShortcuts } from "~/lib/keyboard";
 import { cn } from "~/lib/utils";
 import { link, navigate } from "~/router";
-import { ago, shortRepo } from "~/work/format";
+import { agoByDate as ago, shortRepo } from "~/work/format";
 import { day, findingText, linked } from "~/work/notes";
 import type { Beside } from "./beside";
 import { placeName, Whose } from "./Brain";

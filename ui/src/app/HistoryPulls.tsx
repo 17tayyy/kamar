@@ -2,6 +2,7 @@ import { Bot, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { repoApart, type FrameData } from "~/data/frame";
 import { idOf, isPrsNarrowed, isRow, prsAddress, prStates, type PrFilter, type PrRow } from "~/data/prs";
+import { isToday, workdayOf } from "~/data/workday";
 import { locale, t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { navigate, query, useAddress, useQuery } from "~/router";
@@ -12,7 +13,7 @@ import { FilterRow, Pick } from "./Filter";
 import { Failed, None, Top } from "./HistoryDay";
 import { Nothing, Pills, quietPick, reposOf } from "./HistoryFound";
 import { Heading, hour, hourWide, Row, under } from "./HistoryRows";
-import { dayName, unfold, useView } from "./historyView";
+import { dateOf, dayName, unfold, useView } from "./historyView";
 import { rise } from "./look";
 import { Older } from "./Older";
 import { actionsOfRow, failsOf, historyRowOf, lineOf, openOf, robotsFold, shutOfDay, standingOfRow, stateName, useFiltering, type AllPulls } from "./prsView";
@@ -20,7 +21,7 @@ import { goesInOf } from "./workActions";
 
 // All the pull requests kamar keeps, in the history: those open first, and then those that merged or closed, by days.
 
-const date = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
+const date = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone: "UTC" });
 
 // goPulls puts a filter in the address, and leaves open what is.
 export const goPulls = (filter: PrFilter) => navigate(prsAddress(filter, { work: query("work") || undefined }), true);
@@ -34,10 +35,10 @@ function Opened({ pull: r }: { pull: PrRow }) {
         <Clock since={r.at} />
       </span>
     );
-  const at = new Date(r.at ?? 0);
+  const at = r.at ?? 0;
   return (
     <time className={column} dateTime={r.at} title={whenIs(r.at)}>
-      {(at.toDateString() === new Date().toDateString() ? hour : date).format(at)}
+      {isToday(at) ? hour.format(new Date(at)) : date.format(dateOf(workdayOf(at)))}
     </time>
   );
 }

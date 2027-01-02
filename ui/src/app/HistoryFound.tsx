@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import type { FrameData } from "~/data/frame";
 import { filterOf, filters, historyAddress, type Filter, type History, type HistoryDay, type HistoryRelease } from "~/data/history";
+import { workdayOf } from "~/data/workday";
 import { locale, t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { navigate, query, useAddress } from "~/router";
@@ -98,8 +99,7 @@ const short = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", 
 
 // whenOf is the day of something in a sentence: today, yesterday or its date.
 function whenOf(iso: string, today: string) {
-  const at = new Date(iso);
-  const day = new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+  const day = workdayOf(iso);
   return day >= daysAfter(today, -1) ? dayName(day > today ? today : day, today).toLowerCase() : t("history.waits.on", { day: short.format(dateOf(day)) });
 }
 
