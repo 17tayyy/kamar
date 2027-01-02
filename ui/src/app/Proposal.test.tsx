@@ -326,6 +326,22 @@ test("an issue turned down no longer says that agents get its note", async () =>
   await undo();
 });
 
+test("an issue left uncreated no longer says that agents get its note, and says when it may be there", async () => {
+  const missing = (state: "failed" | "unsure"): ProposedItem => ({ ...items[1], note: "Look at the provider.", kept: true, made: { state } });
+  answers["/proposals/p1"] = proposal({ task: "t1", state: "approved", missed: "2026-12-27T10:00:00Z", items: [missing("failed"), missing("unsure")] });
+  await open(beside);
+  expect(all("[data-note]")).toHaveLength(2);
+  await press('[data-deed="leave"]');
+  expect(made()).toEqual(["left", "left"]);
+  expect([$("[data-note]"), $("[data-unfold-note]")]).toEqual([null, null]);
+  expect(all("[data-issue]").map((i) => i.querySelector("p")!.textContent)).toEqual([
+    "Not created: you took it off the inbox",
+    "It may be there: you took it off the inbox without knowing whether it was created",
+  ]);
+  // Left on its way, it would reach kamar in the middle of another test.
+  await undo();
+});
+
 test("going through what waits, deciding passes to the next and a notice says what came of the issues", async () => {
   takes["/proposals/p1/decide"] = () => Response.json(proposal({ state: "approved", items: items.map((i) => ({ ...i, kept: true, made: { state: "created" } })) }));
   await open("/?work=wait:proposal:p1&in=waiting");

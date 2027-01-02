@@ -198,8 +198,8 @@ function ItemRow({ p, item, pick, retry }: RowProps) {
   // The first line of a task is its title, above. In a note, the rest is of the fix of what it works around.
   const rest = item.task?.split("\n").slice(1).join("\n").trim();
   const text = item.kind === "issue" ? item.body : item.kind === "note" && item.note ? [rest, noteBody(item.note)].filter(Boolean).join("\n\n") : rest;
-  // Turned down, the issue takes its note with it: whether it is kept is no longer the user's to decide.
-  const withNote = item.kind === "issue" && (p.state === "pending" || item.kept) && item.note;
+  // Turned down or left uncreated, the issue takes its note with it: whether it is kept is not the user's to decide.
+  const withNote = item.kind === "issue" && (p.state === "pending" || (item.kept && item.made?.state !== "left")) && item.note;
   return (
     <li className={cn(box, "px-3.5 py-3", pick && !pick.on && "opacity-60")} data-issue={item.made?.state ?? (p.state === "pending" ? "asked" : "left")}>
       <label className={cn("flex gap-2.5", pick && "cursor-pointer")}>
