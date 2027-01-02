@@ -70,7 +70,7 @@ open, so it is on the board. There is no page: publish one as a task, with
   "click=[data-month-button]" "click=[data-day-cell=\"<today>\"]" "wait=[data-look=day][data-day=\"<today>\"]"`.
 - **What a day was about.** `"click=[data-listed=\"<yesterday>\"]" "click=[data-deed=day-text]"
   "wait=[data-told] [role=status]" "expect=[data-told]::The day double sums the day up"`: the double writes it in 2 s, with a topic for
-  each project. By itself kamar writes it of yesterday, 30 minutes after midnight, so launching may have done it already.
+  each project. By itself kamar writes it of yesterday from 7:30 on, so launching may have done it already.
 - **What waits.** `"click=[data-place=to_release]" "wait=[data-release=\"$R\"]"`.
 - **A day, a work and the next.** `"click=[data-listed=\"<yesterday>\"]" "click=[data-row=\"task:<first_pass>\"]"
   "wait=[data-work=\"<first_pass>\"]" press=j`, and `press=k`, by the order they are seen in, and `press=Escape
@@ -102,7 +102,8 @@ open, so it is on the board. There is no page: publish one as a task, with
 
 - On the first visit the browser gives kamar its zone, and the days move to it: wait 2 s before pressing one.
 - The numbers of the filters are of the last two weeks; «To release» counts all that waits, whenever it merged.
-- The days are those of the user's zone in kamar's settings, not the browser's.
+- The days are those of the user's zone in kamar's settings, not the browser's, and go from 7:00 to 7:00: before seven, today is
+  still the day before.
 - The hours of the rows are the browser's.
 - On a narrow page something open takes the room of the days: `[data-listed]` is there and not seen.
 - What a day adds up to counts neither the robots' nor what only happened.
